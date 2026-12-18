@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+*.user
+*.log
+# native binaries fetched locally
+*.dll
+*.so*
+spikes/media/
+tools/
+.devdata/
+design-time.db*
+TestResults/
