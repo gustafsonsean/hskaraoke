@@ -1,7 +1,10 @@
-<Solution>
+﻿<Solution>
   <Folder Name="/src/">
     <Project Path="src/HSKaraoke.Core/HSKaraoke.Core.csproj" />
     <Project Path="src/HSKaraoke.Server/HSKaraoke.Server.csproj" />
+  </Folder>
+  <Folder Name="/dev/">
+    <Project Path="dev/HSKaraoke.DevSeed/HSKaraoke.DevSeed.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/HSKaraoke.Core.Tests/HSKaraoke.Core.Tests.csproj" />

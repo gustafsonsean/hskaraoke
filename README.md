@@ -8,7 +8,9 @@ Rebuild of HS Karaoke as a .NET 10 appliance: an ASP.NET Core server (phone UI, 
 |---|---|
 | 0. Spikes | Video confirmed (Avalonia + libmpv, GPU decode). Mic latency deferred until real hardware is available. See [`spikes/README.md`](spikes/README.md) |
 | 1. Foundation | ✅ Solution layout, EF Core schema + migrations, FTS5 search, settings store, data paths, logging, `/health`, tests, CI |
-| 2. v3.4 migration | Next |
+| 2. v3.4 migration | Skipped: no data carried over from v3.4 |
+| Test data | ✅ Title parser (TJ / KY / Sing King), Hangul romanizer, dev seed tool, 9 songs from a TJ Karaoke playlist |
+| 3. Import + admin | Next |
 
 ## Layout
 
@@ -16,6 +18,7 @@ Rebuild of HS Karaoke as a .NET 10 appliance: an ASP.NET Core server (phone UI, 
 HSKaraoke.slnx
 src/HSKaraoke.Core      Domain model, EF Core DbContext + migrations, search index, settings, paths
 src/HSKaraoke.Server    ASP.NET Core host (port 8080), Serilog, /health
+dev/HSKaraoke.DevSeed   Loads yt-dlp downloads (*.info.json + mp4) into a database
 tests/                  xUnit v3 (Microsoft Testing Platform)
 spikes/                 Phase 0 prototypes (separate solution: HSKaraoke.Spikes.sln)
 tools/                  Local yt-dlp / Deno / ffmpeg binaries (not in git)
@@ -38,6 +41,24 @@ dotnet run --project src\HSKaraoke.Server
 ```
 
 `dotnet run` uses the Development profile, so data goes to `.devdata\` in this folder. Check it with `http://localhost:8080/health`.
+
+## Test data
+
+The dev database is seeded from a YouTube playlist downloaded with the local tools. Nothing here is committed: videos and metadata stay in `.devdata\`.
+
+1. Download the playlist (720p H.264 + AAC, with metadata) into `.devdata\media\youtube\` and `.devdata\import\info\`:
+
+```powershell
+tools\yt-dlp\yt-dlp.exe --yes-playlist --js-runtimes deno:tools\deno\deno.exe --ffmpeg-location tools\ffmpeg -f "bv*[height<=720][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<=720][vcodec^=avc1]" --merge-output-format mp4 --write-info-json --no-write-playlist-metafiles --download-archive .devdata\import\archive.txt -o ".devdata\media\youtube\%(id)s.%(ext)s" -o "infojson:.devdata\import\info\%(id)s" "<playlist URL>"
+```
+
+2. Load it into the database. Running it again updates songs in place:
+
+```powershell
+dotnet run --project dev\HSKaraoke.DevSeed
+```
+
+The seed tool picks the provider's title pattern from the channel name (or a sample title), parses the title and artists, romanizes Korean, and marks unclear results as `NeedsReview`. It also records a view-count snapshot and rebuilds the search index.
 
 ## Data directory
 
