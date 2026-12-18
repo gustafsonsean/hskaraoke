@@ -1,7 +1,8 @@
-﻿<Solution>
+<Solution>
   <Folder Name="/src/">
     <Project Path="src/HSKaraoke.Core/HSKaraoke.Core.csproj" />
     <Project Path="src/HSKaraoke.Server/HSKaraoke.Server.csproj" />
+    <Project Path="src/HSKaraoke.Player/HSKaraoke.Player.csproj" />
   </Folder>
   <Folder Name="/dev/">
     <Project Path="dev/HSKaraoke.DevSeed/HSKaraoke.DevSeed.csproj" />
@@ -9,6 +10,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/HSKaraoke.Core.Tests/HSKaraoke.Core.Tests.csproj" />
     <Project Path="tests/HSKaraoke.Server.Tests/HSKaraoke.Server.Tests.csproj" />
+    <Project Path="tests/HSKaraoke.Player.Tests/HSKaraoke.Player.Tests.csproj" />
   </Folder>
   <Folder Name="/solution-items/">
     <File Path="Directory.Build.props" />

@@ -102,6 +102,7 @@ app.MapGet("/health", async (KaraokeDbContext db, CancellationToken ct) =>
 
 app.MapAdminAuth();
 app.MapKaraokeApi();
+app.MapSettingsApi();
 
 await app.RunAsync();
 

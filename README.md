@@ -11,7 +11,8 @@ Rebuild of HS Karaoke as a .NET 10 appliance: an ASP.NET Core server (phone UI, 
 | 2. v3.4 migration | Skipped: no data carried over from v3.4 |
 | Test data | ✅ Title parser (TJ / KY / Sing King), Hangul romanizer, dev seed tool, 9 songs from a TJ Karaoke playlist |
 | 3. Server core | ✅ Queue + player API, live updates (Server-Sent Events), guest phone UI, host login, Windows service / systemd install scripts. Not yet installed as a service on the karaoke PC |
-| 4. Player | Next |
+| 4. Player | ✅ Avalonia + libmpv full-screen player: idle/QR screen, "next up" card, up-next banner, toasts, Home Assistant webhook, sleep blocking, outage-safe playback. **4-hour soak on the karaoke PC still to run** (`dev\soak.ps1`) |
+| 5. Import + admin | Next |
 
 ## Layout
 
@@ -19,12 +20,14 @@ Rebuild of HS Karaoke as a .NET 10 appliance: an ASP.NET Core server (phone UI, 
 HSKaraoke.slnx
 src/HSKaraoke.Core      Domain model, EF Core DbContext + migrations, search, song catalog, queue rules, title parser
 src/HSKaraoke.Server    ASP.NET Core host (port 8080): REST API, live events, host login, guest UI (wwwroot)
+src/HSKaraoke.Player    Native TV player: Avalonia window + libmpv video, overlays, Home Assistant lights
 dev/HSKaraoke.DevSeed   Loads yt-dlp downloads (*.info.json + mp4) into a database
+dev/*.ps1               soak.ps1 (keeps the queue fed, summarises the player log), fake-home-assistant.ps1
 tests/                  xUnit v3 (Microsoft Testing Platform)
 spikes/                 Phase 0 prototypes (separate solution: HSKaraoke.Spikes.sln)
 installer/windows       Install-HSKaraoke.ps1 / Uninstall-HSKaraoke.ps1 (Windows service)
 installer/linux         hskaraoke.service + install.sh (systemd)
-tools/                  Local yt-dlp / Deno / ffmpeg binaries (not in git)
+tools/                  Local yt-dlp / Deno / ffmpeg / libmpv binaries (not in git)
 ```
 
 ## Build, test, run
@@ -51,6 +54,49 @@ dotnet run --project src\HSKaraoke.Server
 - **Host:** the first time, set the host password from a browser **on the karaoke PC itself** (👤 → Set host password). Then log in from any phone to reorder, remove and skip anything. The password is stored as a PBKDF2 hash; the login cookie lasts 30 days, and login attempts are limited to 5 a minute.
 - **Player:** `/api/player/*` accepts only requests from the same PC (or a logged-in host). `POST /api/player/next` returns the next entry with the absolute media path; `POST /api/player/{id}/finish` with `{"completed":true}` records a play. Only a natural end counts as a play.
 - **Live updates:** `GET /api/events` is a Server-Sent Events stream (`hello`, `queue-added`, `queue-removed`, `queue-reordered`, `current-changed`, `ping` every 20 s). Clients reload state on any event. Each client has its own small buffer, so a sleeping phone can't hold anyone up.
+
+## TV player
+
+The player runs on the PC connected to the TV, in the signed-in desktop session (a service can't show a window). It talks to the server on the same PC and plays videos straight from the server's media folder.
+
+One-time on Windows: put `libmpv-2.dll` in `tools\mpv\` (the Phase 0 build: shinchiro `mpv-dev-x86_64`); the build copies it next to the player. Linux uses the system `libmpv2` package.
+
+```powershell
+dotnet run --project src\HSKaraoke.Player -- --windowed --dev
+```
+
+Full screen is the default. Options (`--help` lists them): `--server URL` (default `http://localhost:8080`), `--windowed`, `--screen N`, `--hwdec`, `--audio-device`, `--intro SECONDS`, `--mute`, `--dev`.
+
+| Key | Action |
+|---|---|
+| N | Skip the current song (not counted as a play) |
+| Space | Pause / resume |
+| Ctrl+Shift+Q | Quit |
+| F11, D, S | With `--dev`: window toggle, jump to 25 s before the end, playback stats |
+
+How it behaves:
+- **Idle:** title, "scan to join" QR code with the join address, and the next 4 songs. **Song:** 2-second "next up" card (title, romanization, artists, singer), then the video with a small QR code, an "UP NEXT" banner in the last 20 seconds, and "added to queue" toasts.
+- Only a natural end counts as a play. Skips from phones stop the video at once.
+- Missing or unplayable videos, and playback that stops progressing for 20 seconds, show an error and move on to the next song.
+- If the server goes away, the current song keeps playing. Its end is reported when the server is back and is never replayed.
+- Keeps the PC and screen awake. One player per desktop session. Logs: `%LOCALAPPDATA%\HSKaraoke\logs\player-*.log` (playback stats every minute).
+
+**Join address and Home Assistant** come from server settings, which the host edits with `GET/PUT /api/admin/settings` until the Phase 5 admin page exists:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `server.public_url` | LAN IP of the PC | Address in the QR code |
+| `home_assistant.webhook_url` | off | POSTs `{"state":"playing"}` / `{"state":"idle"}`, same body as v3.4 |
+| `home_assistant.idle_seconds` | 15 | Idle time before "idle" is sent |
+| `guests.can_reserve_next` | true | Guests may use NEXT |
+
+The v3.4 zip contained a Home Assistant webhook ID; **create a new webhook ID** in Home Assistant before setting it here. `dev\fake-home-assistant.ps1` prints webhook calls for testing without Home Assistant.
+
+**Soak test** (Phase 4 acceptance: 4 hours, no stalls), with the server and player running on the karaoke PC:
+
+```powershell
+.\dev\soak.ps1 -Hours 4
+```
 
 ## Install as a service
 
