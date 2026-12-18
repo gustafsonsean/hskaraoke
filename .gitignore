@@ -11,3 +11,4 @@ tools/
 .devdata/
 design-time.db*
 TestResults/
+publish/

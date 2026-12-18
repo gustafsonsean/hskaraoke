@@ -10,17 +10,20 @@ Rebuild of HS Karaoke as a .NET 10 appliance: an ASP.NET Core server (phone UI, 
 | 1. Foundation | ✅ Solution layout, EF Core schema + migrations, FTS5 search, settings store, data paths, logging, `/health`, tests, CI |
 | 2. v3.4 migration | Skipped: no data carried over from v3.4 |
 | Test data | ✅ Title parser (TJ / KY / Sing King), Hangul romanizer, dev seed tool, 9 songs from a TJ Karaoke playlist |
-| 3. Import + admin | Next |
+| 3. Server core | ✅ Queue + player API, live updates (Server-Sent Events), guest phone UI, host login, Windows service / systemd install scripts. Not yet installed as a service on the karaoke PC |
+| 4. Player | Next |
 
 ## Layout
 
 ```
 HSKaraoke.slnx
-src/HSKaraoke.Core      Domain model, EF Core DbContext + migrations, search index, settings, paths
-src/HSKaraoke.Server    ASP.NET Core host (port 8080), Serilog, /health
+src/HSKaraoke.Core      Domain model, EF Core DbContext + migrations, search, song catalog, queue rules, title parser
+src/HSKaraoke.Server    ASP.NET Core host (port 8080): REST API, live events, host login, guest UI (wwwroot)
 dev/HSKaraoke.DevSeed   Loads yt-dlp downloads (*.info.json + mp4) into a database
 tests/                  xUnit v3 (Microsoft Testing Platform)
 spikes/                 Phase 0 prototypes (separate solution: HSKaraoke.Spikes.sln)
+installer/windows       Install-HSKaraoke.ps1 / Uninstall-HSKaraoke.ps1 (Windows service)
+installer/linux         hskaraoke.service + install.sh (systemd)
 tools/                  Local yt-dlp / Deno / ffmpeg binaries (not in git)
 ```
 
@@ -41,6 +44,34 @@ dotnet run --project src\HSKaraoke.Server
 ```
 
 `dotnet run` uses the Development profile, so data goes to `.devdata\` in this folder. Check it with `http://localhost:8080/health`.
+
+## Guests, host and player
+
+- **Guests** open `http://<pc-name>:8080` on their phones. They pick a nickname (stored in the browser), browse, search, reserve, and reserve next (the setting `guests.can_reserve_next`, on by default). A random per-browser token lets them remove or skip only their own songs.
+- **Host:** the first time, set the host password from a browser **on the karaoke PC itself** (👤 → Set host password). Then log in from any phone to reorder, remove and skip anything. The password is stored as a PBKDF2 hash; the login cookie lasts 30 days, and login attempts are limited to 5 a minute.
+- **Player:** `/api/player/*` accepts only requests from the same PC (or a logged-in host). `POST /api/player/next` returns the next entry with the absolute media path; `POST /api/player/{id}/finish` with `{"completed":true}` records a play. Only a natural end counts as a play.
+- **Live updates:** `GET /api/events` is a Server-Sent Events stream (`hello`, `queue-added`, `queue-removed`, `queue-reordered`, `current-changed`, `ping` every 20 s). Clients reload state on any event. Each client has its own small buffer, so a sleeping phone can't hold anyone up.
+
+## Install as a service
+
+Windows (run PowerShell as Administrator):
+
+```powershell
+dotnet publish src\HSKaraoke.Server -c Release -r win-x64 --self-contained -o publish\win-x64
+```
+
+```powershell
+.\installer\windows\Install-HSKaraoke.ps1 -SourceDir publish\win-x64
+```
+
+This registers the `HSKaraoke` service (automatic start, restart on failure, virtual account `NT SERVICE\HSKaraoke`), grants it the data folder, and opens port 8080 for **Private** networks only. Running it again upgrades in place. `Uninstall-HSKaraoke.ps1` removes everything except the data folder; `-RemoveData` deletes that too, after asking.
+
+Linux:
+
+```bash
+dotnet publish src/HSKaraoke.Server -c Release -r linux-x64 --self-contained -o publish/linux-x64
+sudo installer/linux/install.sh publish/linux-x64
+```
 
 ## Test data
 

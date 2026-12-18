@@ -1,0 +1,30 @@
+[Unit]
+Description=HS Karaoke server (queue, library, phone web UI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=hskaraoke
+Group=hskaraoke
+WorkingDirectory=/opt/hskaraoke
+ExecStart=/opt/hskaraoke/HSKaraoke.Server
+Environment=DOTNET_ENVIRONMENT=Production
+Environment=HSKaraoke__DataDir=/var/lib/hskaraoke
+Environment=URLS=http://0.0.0.0:8080
+# Creates /var/lib/hskaraoke owned by the service user.
+StateDirectory=hskaraoke
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+# Hardening: read-only system, no home access, private /tmp.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

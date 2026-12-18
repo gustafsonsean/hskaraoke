@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#070b19">
+  <title>HS Karaoke 🎤</title>
+  <link rel="stylesheet" href="css/app.css">
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><b>HS</b> KARAOKE 🎤</div>
+    <nav class="tabs">
+      <button class="tab active" data-view="popular">POPULAR</button>
+      <button class="tab" data-view="browse">BROWSE</button>
+      <button class="tab" data-view="all">ALL SONGS</button>
+      <button class="tab" data-view="queue">QUEUE <span class="queue-badge" id="qcount">0</span></button>
+    </nav>
+    <button class="user" id="userBtn">👤 <span id="nickname">Guest</span><span class="admin-tag" id="adminTag" hidden>HOST</span></button>
+  </header>
+
+  <form class="toolbar" id="searchForm">
+    <input id="search" type="search" placeholder="Search title, artist — any language…" autocomplete="off" enterkeyhint="search">
+    <button class="btn" type="submit">SEARCH</button>
+  </form>
+
+  <main class="content">
+    <div class="now" id="now" hidden></div>
+    <div class="facets" id="facets" hidden></div>
+    <div class="section-head">
+      <button class="btn small" id="backBtn" hidden>← BACK</button>
+      <h2 id="heading">POPULAR</h2>
+      <span class="hint" id="hint"></span>
+      <select id="sort" hidden>
+        <option value="title">Title A–Z</option>
+        <option value="artist">Artist A–Z</option>
+        <option value="new">Recently added</option>
+        <option value="popular">Most played</option>
+      </select>
+    </div>
+    <div id="main"><div class="empty">Loading…</div></div>
+  </main>
+  <footer class="foot"><span id="conn" class="conn">connecting…</span></footer>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<div class="modalwrap" id="userModal">
+  <form class="modal" id="userForm">
+    <h3>Your karaoke nickname</h3>
+    <p>No account needed. Your name is saved only in this browser and shown with the songs you reserve.</p>
+    <input id="nameInput" maxlength="30" placeholder="Nickname" autocomplete="nickname" required>
+    <label class="check"><input type="checkbox" id="latinFirst"> Show romanized titles first</label>
+    <div class="row"><button class="btn primary" type="submit">SAVE</button><button class="btn" type="button" data-close>CANCEL</button></div>
+    <div class="host" id="hostBox"></div>
+  </form>
+</div>
+
+<div class="modalwrap" id="adminModal">
+  <form class="modal" id="adminForm">
+    <h3 id="adminTitle">Host login</h3>
+    <p id="adminText">Enter the admin password to manage the queue.</p>
+    <input id="adminPassword" type="password" autocomplete="current-password" minlength="8" required>
+    <div class="row"><button class="btn primary" type="submit" id="adminSubmit">LOG IN</button><button class="btn" type="button" data-close>CANCEL</button></div>
+  </form>
+</div>
+</body>
+</html>

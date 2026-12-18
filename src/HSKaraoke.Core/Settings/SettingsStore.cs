@@ -15,6 +15,9 @@ public static class SettingKeys
     public const string YoutubeApiKey = "youtube.api_key";
     public const string SnapshotIntervalHours = "popularity.snapshot_interval_hours";
     public const string GuestsCanReserveNext = "guests.can_reserve_next";
+
+    /// <summary>PBKDF2 hash of the admin password (never the password itself).</summary>
+    public const string AdminPasswordHash = "admin.password_hash";
 }
 
 /// <summary>
