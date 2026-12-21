@@ -163,14 +163,15 @@ public sealed partial class LibraryEditor(KaraokeDbContext db, SearchIndex searc
         await Rows().Where(s => s.Id == id).FirstOrDefaultAsync(ct) is { } s ? ToRow(s) : null;
 
     /// <returns>The updated row, or an error message (null row and message when not found).</returns>
-    public async Task<(AdminSongRow? Song, string? Error)> UpdateAsync(int id, SongEdit edit, CancellationToken ct = default)
+    public Task<(AdminSongRow? Song, string? Error)> UpdateAsync(int id, SongEdit edit, CancellationToken ct = default) =>
+        UpdateAsync(id, edit, notify: true, ct);
+
+    /// <param name="notify">False for bulk updates, which publish one event at the end.</param>
+    public async Task<(AdminSongRow? Song, string? Error)> UpdateAsync(int id, SongEdit edit, bool notify, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(edit);
-        if (string.IsNullOrWhiteSpace(edit.TitleNative)) return (null, "title is required");
-        if (edit.ReleaseYear is < 1900 or > 2100) return (null, "release year must be between 1900 and 2100");
+        if (Validate(edit) is { } invalid) return (null, invalid);
         var artists = (edit.Artists ?? []).Where(a => !string.IsNullOrWhiteSpace(a.NameNative)).ToList();
-        if (artists.Count > 20 || artists.Any(a => a.NameNative.Trim().Length > 300)) return (null, "at most 20 artists of up to 300 characters");
-        if (edit.Language is { Length: > 0 } lang && !LanguageTag().IsMatch(lang.Trim())) return (null, "language must be a tag like en, ko or zh-Hans");
 
         var song = await db.Songs.Include(s => s.Artists).ThenInclude(a => a.Artist).SingleOrDefaultAsync(s => s.Id == id, ct);
         if (song is null) return (null, null);
@@ -189,8 +190,20 @@ public sealed partial class LibraryEditor(KaraokeDbContext db, SearchIndex searc
         await db.SaveChangesAsync(ct);
         await RemoveOrphanArtistsAsync(ct);
         await search.ReindexSongAsync(id, ct);
-        events.Publish(AdminEvents.LibraryChanged, new { songId = id });
+        if (notify) events.Publish(AdminEvents.LibraryChanged, new { songId = id });
         return (await GetAsync(id, ct), null);
+    }
+
+    /// <returns>Why the edit can't be saved, or null when it is fine (the provider is checked on save).</returns>
+    public static string? Validate(SongEdit edit)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        if (string.IsNullOrWhiteSpace(edit.TitleNative)) return "title is required";
+        if (edit.ReleaseYear is < 1900 or > 2100) return "release year must be between 1900 and 2100";
+        var artists = (edit.Artists ?? []).Where(a => !string.IsNullOrWhiteSpace(a.NameNative)).ToList();
+        if (artists.Count > 20 || artists.Any(a => a.NameNative.Trim().Length > 300)) return "at most 20 artists of up to 300 characters";
+        if (edit.Language is { Length: > 0 } lang && !LanguageTag().IsMatch(lang.Trim())) return "language must be a tag like en, ko or zh-Hans";
+        return null;
     }
 
     public async Task<IReadOnlyList<ProviderRow>> ProvidersAsync(CancellationToken ct = default) =>

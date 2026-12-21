@@ -99,7 +99,12 @@
         </select>
         <button class="btn" type="submit">FILTER</button>
       </form>
-      <div class="section-head"><h2>Library</h2><span class="hint" id="libraryHint"></span></div>
+      <div class="section-head"><h2>Library</h2><span class="hint" id="libraryHint"></span>
+        <span class="sheet-actions">
+          <a class="btn small" href="/api/admin/songs/export" download title="Every song as an Excel file, for bulk editing">EXPORT SHEET</a>
+          <button class="btn small primary" type="button" id="sheetPick" title="Upload an edited sheet (.xlsx or .csv); you get a preview first">IMPORT SHEET</button>
+          <input type="file" id="sheetFile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
+        </span></div>
       <div id="library"></div>
     </section>
 
@@ -110,12 +115,12 @@
         <label class="field-label">Public URL for the QR code <span class="muted">(blank = this PC's LAN address)</span>
           <input class="field" id="setPublicUrl" type="url" placeholder="http://karaoke.lan:8080/"></label>
         <label class="check"><input type="checkbox" id="setReserveNext"> Guests may use "sing next"</label>
+        <label class="check"><input type="checkbox" id="setManageQueue"> Any guest may skip, reorder and remove songs in the queue <span class="muted">(for a party of friends)</span></label>
         <label class="check"><input type="checkbox" id="setAddYoutube"> Guests may search YouTube and add songs that aren't in the library</label>
         <h3>Home Assistant</h3>
         <label class="field-label">Webhook URL <span class="muted">(blank = off)</span>
           <input class="field" id="setWebhook" type="url" placeholder="http://homeassistant.local:8123/api/webhook/[WEBHOOK_ID]"></label>
         <label class="field-label">Seconds idle before lights go back to "idle"
-        <label class="check"><input type="checkbox" id="setManageQueue"> Any guest may skip, reorder and remove songs in the queue <span class="muted">(for a party of friends)</span></label>
           <input class="field short" id="setIdle" type="number" min="0" max="3600"></label>
         <h3>YouTube popularity</h3>
         <label class="field-label">YouTube Data API key <span class="muted" id="apiKeyState"></span>
@@ -161,6 +166,16 @@
     <label class="check"><input type="checkbox" id="sEnabled"> Visible to guests</label>
     <div class="row"><button class="btn primary" type="submit">SAVE</button><button class="btn" type="button" data-close>CANCEL</button></div>
   </form>
+</div>
+
+<div class="modalwrap" id="sheetModal">
+  <div class="modal wide sheet">
+    <h3>Import sheet</h3>
+    <p class="muted" id="sheetSummary"></p>
+    <div id="sheetErrors"></div>
+    <div id="sheetChanges"></div>
+    <div class="row"><button class="btn primary" type="button" id="sheetApply">APPLY CHANGES</button><button class="btn" type="button" data-close>CLOSE</button></div>
+  </div>
 </div>
 </body>
 </html>

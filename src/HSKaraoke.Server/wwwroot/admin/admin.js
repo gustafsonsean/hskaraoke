@@ -11,6 +11,7 @@ const state = {
   songs: [], providers: [],
   pipeline: { active: [], counts: {} },
   editSongId: null,
+  sheetFile: null,
 };
 
 async function api(path, { method = 'GET', body } = {}) {
@@ -387,6 +388,56 @@ $('#songForm').addEventListener('submit', async e => {
   } catch (err) { fail(err); }
 });
 
+// ---- Spreadsheet import -------------------------------------------------------------------------
+async function sendSheet(file, apply) {
+  const r = await fetch('/api/admin/songs/import' + (apply ? '?apply=true' : ''), {
+    method: 'POST', body: file, credentials: 'same-origin',
+    headers: { 'Content-Type': file.name.toLowerCase().endsWith('.csv') ? 'text/csv' : 'application/octet-stream' },
+  });
+  if (r.status === 401) { showLogin(); throw new Error('Please log in again.'); }
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw new Error((data && (data.detail || data.title)) || r.statusText || 'Upload failed');
+  return data;
+}
+
+function renderSheet(res) {
+  const n = res.changes.length;
+  $('#sheetSummary').textContent = res.applied
+    ? `Updated ${res.updated} song(s).` + (res.errors.length ? ` ${res.errors.length} row(s) were skipped.` : '')
+    : `${res.rows} row(s) read: ${n} to update, ${res.unchanged} unchanged, ${res.errors.length} with problems.`
+      + (res.ignoredColumns.length ? ` Ignored columns: ${res.ignoredColumns.join(', ')}.` : '')
+      + (n ? ' Nothing is saved until you press APPLY.' : '');
+  $('#sheetErrors').innerHTML = res.errors.length
+    ? `<div class="errors">${res.errors.map(e => `<div>Row ${e.row}${e.id != null ? ` (id ${e.id})` : ''}: ${esc(e.message)}</div>`).join('')}</div>` : '';
+  $('#sheetChanges').innerHTML = !res.applied && n ? `<table class="table"><thead><tr><th>Row</th><th>Song</th><th>Field</th><th>Was</th><th>Becomes</th></tr></thead><tbody>${
+    res.changes.map(c => c.fields.map((f, i) => `<tr>${i === 0 ? `<td rowspan="${c.fields.length}">${c.row}</td><td rowspan="${c.fields.length}">${esc(c.title)}<div class="meta">id ${c.id}</div></td>` : ''}
+      <td class="field-name">${esc(f.field)}</td><td class="from">${esc(f.from) || '<span class="muted">(empty)</span>'}</td><td class="to">${esc(f.to) || '<span class="muted">(empty)</span>'}</td></tr>`).join('')).join('')
+  }</tbody></table>` : '';
+  $('#sheetApply').hidden = res.applied || n === 0;
+  $('#sheetApply').textContent = `APPLY ${n} CHANGE(S)`;
+}
+
+$('#sheetPick').addEventListener('click', () => { $('#sheetFile').value = ''; $('#sheetFile').click(); });
+$('#sheetFile').addEventListener('change', async () => {
+  const file = $('#sheetFile').files[0];
+  if (!file) return;
+  state.sheetFile = file;
+  try {
+    renderSheet(await sendSheet(file, false));
+    $('#sheetModal').classList.add('show');
+  } catch (err) { fail(err); }
+});
+$('#sheetApply').addEventListener('click', async () => {
+  const b = $('#sheetApply');
+  b.disabled = true;
+  try {
+    const res = await sendSheet(state.sheetFile, true);
+    renderSheet(res);
+    toast(`Updated ${res.updated} song(s).`);
+    await loadLibrary();
+  } catch (err) { fail(err); } finally { b.disabled = false; }
+});
+
 // ---- Settings ----------------------------------------------------------------------------------
 async function loadSettings() {
   const s = await api('/api/admin/settings');
@@ -395,6 +446,7 @@ async function loadSettings() {
   $('#setIdle').value = s['home_assistant.idle_seconds'];
   $('#setReserveNext').checked = !!s['guests.can_reserve_next'];
   $('#setAddYoutube').checked = !!s['guests.can_add_youtube'];
+  $('#setManageQueue').checked = !!s['guests.can_manage_queue'];
   $('#setApiKey').value = '';
   $('#setApiKeyRemove').checked = false;
   $('#apiKeyState').textContent = s['youtube.api_key_configured'] ? '(a key is saved)' : '(none: view counts come from yt-dlp)';
@@ -414,6 +466,7 @@ $('#settingsForm').addEventListener('submit', async e => {
         'home_assistant.idle_seconds': $('#setIdle').value === '' ? null : +$('#setIdle').value,
         'guests.can_reserve_next': $('#setReserveNext').checked,
         'guests.can_add_youtube': $('#setAddYoutube').checked,
+        'guests.can_manage_queue': $('#setManageQueue').checked,
         'popularity.snapshot_interval_hours': $('#setInterval').value === '' ? null : +$('#setInterval').value,
         'popularity.weight_growth': $('#setWGrowth').value === '' ? null : +$('#setWGrowth').value,
         'popularity.weight_rising': $('#setWRising').value === '' ? null : +$('#setWRising').value,
@@ -446,7 +499,6 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-action]');
   if (b) {
     const id = b.dataset.id;
-  $('#setManageQueue').checked = !!s['guests.can_manage_queue'];
     try {
       switch (b.dataset.action) {
         case 'skip': await api('/api/queue/skip', { method: 'POST' }); break;
@@ -466,7 +518,6 @@ document.addEventListener('click', async e => {
           break;
         }
         case 'delete-failed': {
-        'guests.can_manage_queue': $('#setManageQueue').checked,
           if (!confirm(`Delete all ${b.dataset.count} song(s) whose download failed?\n\nThis can't be undone. They can be imported again later.`)) break;
           const r = await api('/api/admin/songs/delete-failed', { method: 'POST' });
           toast(`${r.deleted} failed song(s) deleted.`);

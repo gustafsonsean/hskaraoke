@@ -13,6 +13,8 @@ internal sealed record CreateImportRequest(string Url);
 /// <summary>Imports, library editing, pipeline status and the admin event stream. Admin only.</summary>
 internal static class AdminApi
 {
+    private const long MaxSheetBytes = 10 * 1024 * 1024;
+
     public static void MapAdminApi(this IEndpointRouteBuilder app)
     {
         var admin = app.MapGroup("/api/admin").RequireAuthorization(AdminAuth.AdminPolicy);
@@ -80,6 +82,43 @@ internal static class AdminApi
 
         admin.MapPost("/songs/delete-failed", async (LibraryEditor library, CancellationToken ct) =>
             new { deleted = await library.DeleteFailedAsync(ct) });
+
+        // Spreadsheet round trip for bulk metadata edits (e.g. filled in by an LLM).
+        admin.MapGet("/songs/export", async (LibraryEditor library, CancellationToken ct) =>
+        {
+            var file = new MemoryStream();
+            await library.WriteSheetAsync(file, ct);
+            file.Position = 0;
+            return Results.File(file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                $"hs-karaoke-library-{DateTime.Now:yyyy-MM-dd}.xlsx");
+        });
+
+        // The file is the raw request body (.xlsx or .csv). Without ?apply=true it is only a preview.
+        // Form-style content types are refused so a cross-site form can't post here (the cookie is SameSite=Strict too).
+        admin.MapPost("/songs/import", async (bool? apply, HttpRequest request, LibraryEditor library, CancellationToken ct) =>
+        {
+            var type = request.ContentType ?? "";
+            if (type.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase)
+                || type.StartsWith("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase)
+                || type.StartsWith("text/plain", StringComparison.OrdinalIgnoreCase))
+                return Results.Problem("Send the file itself as the request body.", statusCode: StatusCodes.Status415UnsupportedMediaType);
+            if (request.ContentLength > MaxSheetBytes)
+                return Results.Problem("That file is too large (10 MB max).", statusCode: StatusCodes.Status413PayloadTooLarge);
+
+            using var body = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await request.Body.ReadAsync(buffer, ct)) > 0)
+            {
+                if (body.Length + read > MaxSheetBytes)
+                    return Results.Problem("That file is too large (10 MB max).", statusCode: StatusCodes.Status413PayloadTooLarge);
+                body.Write(buffer, 0, read);
+            }
+            if (body.Length == 0) return Results.Problem("No file was sent.", statusCode: StatusCodes.Status400BadRequest);
+            body.Position = 0;
+            try { return Results.Ok(await library.ImportSheetAsync(body, apply ?? false, ct)); }
+            catch (SpreadsheetException ex) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest); }
+        });
 
         admin.MapGet("/providers", (LibraryEditor library, CancellationToken ct) => library.ProvidersAsync(ct));
 

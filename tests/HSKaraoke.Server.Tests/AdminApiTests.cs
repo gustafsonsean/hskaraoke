@@ -1,7 +1,9 @@
 using System.Net;
+using System.Text;
 using System.Net.Http.Json;
 using System.Text.Json;
 using HSKaraoke.Core.Import;
+using HSKaraoke.Core.Library;
 using HSKaraoke.Core.Media;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -161,6 +163,164 @@ public sealed class AdminApiTests : IAsyncDisposable
         await admin.PostAsJsonAsync("/api/admin/imports", new { url = "PL5rkMpxC5Ex_nFO_GfV1zYYcIAW3ATC0P" }, Ct);
         Assert.Equal("import-changed", await NextEventAsync(adminReader));
         Assert.Null(await NextEventAsync(guestReader, TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
+    public async Task Library_sheet_exports_previews_and_applies_bulk_edits()
+    {
+        using var admin = await AdminAsync();
+        await ImportPlaylistAsync(admin);
+
+        var export = await admin.GetAsync(new Uri("/api/admin/songs/export", UriKind.Relative), Ct);
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+        Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", export.Content.Headers.ContentType?.MediaType);
+        var table = Spreadsheet.Read(await export.Content.ReadAsStreamAsync(Ct), LibraryEditor.SongsSheet);
+        var header = table[0].ToList();
+        Assert.Equal(3, table.Count);
+        int Col(string name) => header.IndexOf(name);
+        var iu = table.Single(r => r[Col("youtube_video_id")] == "AAAAAAAAAA1");
+        var bts = table.Single(r => r[Col("youtube_video_id")] == "AAAAAAAAAA2");
+        Assert.Equal("IU - Through the Night", iu[Col("youtube_title")]);
+        Assert.Equal("방탄소년단 / BTS", bts[Col("artists")]);
+
+        // What an LLM would hand back: IU's row filled in, BTS's title wiped by mistake, an unknown id, an extra column.
+        iu[Col("title_native")] = "밤편지";
+        iu[Col("title_latin")] = "Bampyeonji";
+        iu[Col("title_english")] = "Through the Night";
+        iu[Col("artists")] = "아이유 / IU";
+        iu[Col("language")] = "ko";
+        iu[Col("release_year")] = "2017";
+        bts[Col("title_native")] = "";
+        var ghost = (string[])iu.Clone();
+        ghost[Col("id")] = "9999";
+        var rows = new List<IReadOnlyList<object?>> { iu, bts, ghost };
+        var edited = Xlsx(new SheetData(LibraryEditor.SongsSheet, [.. header, "notes"], [.. rows.Select(r => (IReadOnlyList<object?>)[.. r, "checked"])]));
+
+        var preview = await Json(await Upload(admin, edited, apply: false));
+        Assert.False(preview.GetProperty("applied").GetBoolean());
+        Assert.Equal(3, preview.GetProperty("rows").GetInt32());
+        Assert.Equal("notes", preview.GetProperty("ignoredColumns")[0].GetString());
+        var change = preview.GetProperty("changes").EnumerateArray().Single();
+        Assert.Equal("밤편지", change.GetProperty("title").GetString());
+        Assert.Equal(6, change.GetProperty("fields").GetArrayLength());
+        var errors = preview.GetProperty("errors").EnumerateArray().Select(e => e.GetProperty("message").GetString()).ToList();
+        Assert.Contains("title is required", errors);
+        Assert.Contains(errors, e => e!.Contains("no song has this id", StringComparison.Ordinal));
+        var songs = await Json(await admin.GetAsync(new Uri("/api/admin/songs", UriKind.Relative), Ct));
+        var iuId = int.Parse(iu[Col("id")], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal("Through the Night", Song(songs, iuId).GetProperty("titleNative").GetString());   // preview saved nothing
+
+        var applied = await Json(await Upload(admin, edited, apply: true));
+        Assert.Equal(1, applied.GetProperty("updated").GetInt32());
+        var song = Song(await Json(await admin.GetAsync(new Uri("/api/admin/songs", UriKind.Relative), Ct)), iuId);
+        Assert.Equal("밤편지", song.GetProperty("titleNative").GetString());
+        Assert.Equal("ko", song.GetProperty("language").GetString());
+        Assert.Equal(2017, song.GetProperty("releaseYear").GetInt32());
+        Assert.Equal("IU", song.GetProperty("artists")[0].GetProperty("nameLatin").GetString());
+        Assert.Equal("verified", song.GetProperty("metadataStatus").GetString());
+        Assert.Equal(iuId, (await Json(await admin.GetAsync(new Uri("/api/songs?q=Bampyeonji", UriKind.Relative), Ct)))[0].GetProperty("id").GetInt32());
+
+        // Uploading the same file again changes nothing.
+        Assert.Empty((await Json(await Upload(admin, edited, apply: false))).GetProperty("changes").EnumerateArray());
+
+        // A CSV with just two columns only touches those; the rest of the song is left alone.
+        var csv = Encoding.UTF8.GetBytes($"\uFEFFid,genre,visible\r\n{iuId},Ballad,no\r\n");
+        var csvResult = await Json(await Upload(admin, csv, apply: true, "text/csv"));
+        Assert.Equal(1, csvResult.GetProperty("updated").GetInt32());
+        song = Song(await Json(await admin.GetAsync(new Uri("/api/admin/songs", UriKind.Relative), Ct)), iuId);
+        Assert.Equal("Ballad", song.GetProperty("genre").GetString());
+        Assert.False(song.GetProperty("isEnabled").GetBoolean());
+        Assert.Equal("밤편지", song.GetProperty("titleNative").GetString());
+
+        // A workbook saved by Excel itself (shared strings, rich text, no row/cell references needed).
+        var excel = ExcelStyle(["id", "title_english", "visible"], [[iuId.ToString(System.Globalization.CultureInfo.InvariantCulture), "Letter of the Night", "TRUE"]]);
+        Assert.Equal(1, (await Json(await Upload(admin, excel, apply: true))).GetProperty("updated").GetInt32());
+        song = Song(await Json(await admin.GetAsync(new Uri("/api/admin/songs", UriKind.Relative), Ct)), iuId);
+        Assert.Equal("Letter of the Night", song.GetProperty("titleEnglish").GetString());
+        Assert.True(song.GetProperty("isEnabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Library_sheet_upload_rejects_bad_files()
+    {
+        using var anon = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync(new Uri("/api/admin/songs/export", UriKind.Relative), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Upload(anon, [1, 2, 3], apply: true)).StatusCode);
+
+        using var admin = await AdminAsync();
+        using var form = new MultipartFormDataContent { { new ByteArrayContent([1, 2, 3]), "file", "x.xlsx" } };
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await admin.PostAsync(new Uri("/api/admin/songs/import", UriKind.Relative), form, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(admin, Encoding.UTF8.GetBytes("title,artist\nA,B\n"), apply: false, "text/csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(admin, Encoding.UTF8.GetBytes("PK not really a zip"), apply: false)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Upload(admin, [], apply: false)).StatusCode);
+    }
+
+    private static async Task ImportPlaylistAsync(HttpClient admin)
+    {
+        var created = await admin.PostAsJsonAsync("/api/admin/imports", new { url = "PL5rkMpxC5Ex_nFO_GfV1zYYcIAW3ATC0P" }, Ct);
+        var jobId = (await Json(created)).GetProperty("id").GetString();
+        var job = await WaitForAsync(async () =>
+        {
+            var j = await Json(await admin.GetAsync(new Uri($"/api/admin/imports/{jobId}", UriKind.Relative), Ct));
+            return j.GetProperty("job").GetProperty("status").GetString() == "awaitingReview" ? j : (JsonElement?)null;
+        });
+        await admin.PutAsJsonAsync($"/api/admin/imports/{jobId}/items/{job.GetProperty("items")[1].GetProperty("id").GetInt32()}", new
+        {
+            artists = new[] { new { nameNative = "방탄소년단", nameLatin = "BTS", role = "primary" } },
+        }, Ct);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync(new Uri($"/api/admin/imports/{jobId}/commit", UriKind.Relative), null, Ct)).StatusCode);
+    }
+
+    private static JsonElement Song(JsonElement songs, int id) => songs.EnumerateArray().Single(s => s.GetProperty("id").GetInt32() == id);
+
+    private static async Task<HttpResponseMessage> Upload(HttpClient client, byte[] file, bool apply, string type = "application/octet-stream")
+    {
+        using var content = new ByteArrayContent(file);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(type);
+        return await client.PostAsync(new Uri("/api/admin/songs/import" + (apply ? "?apply=true" : ""), UriKind.Relative), content, Ct);
+    }
+
+    private static byte[] Xlsx(SheetData sheet)
+    {
+        using var ms = new MemoryStream();
+        Spreadsheet.WriteXlsx(ms, [sheet]);
+        return ms.ToArray();
+    }
+
+    /// <summary>A minimal workbook the way Excel writes it: shared strings (one as rich text) and boolean cells.</summary>
+    private static byte[] ExcelStyle(string[] header, string[][] rows)
+    {
+        var strings = new List<string>();
+        int Str(string s) { strings.Add(s); return strings.Count - 1; }
+        var sheet = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
+        foreach (var row in rows.Prepend(header))
+        {
+            sheet.Append("<row>");
+            foreach (var cell in row)
+                sheet.Append(cell switch
+                {
+                    "TRUE" or "FALSE" => $"<c t=\"b\"><v>{(cell == "TRUE" ? 1 : 0)}</v></c>",
+                    _ when int.TryParse(cell, out _) => $"<c><v>{cell}</v></c>",
+                    _ => $"<c t=\"s\"><v>{Str(cell)}</v></c>",
+                });
+            sheet.Append("</row>");
+        }
+        sheet.Append("</sheetData></worksheet>");
+        var shared = string.Concat(strings.Select((s, i) => i == strings.Count - 1 && s.Length > 3
+            ? $"<si><r><t>{s[..3]}</t></r><r><rPr><b/></rPr><t xml:space=\"preserve\">{s[3..]}</t></r></si>"
+            : $"<si><t>{s}</t></si>"));
+
+        using var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            void Put(string name, string xml) { using var w = new StreamWriter(zip.CreateEntry(name).Open()); w.Write(xml); }
+            Put("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>");
+            Put("xl/workbook.xml", "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+            Put("xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"worksheet\" Target=\"/xl/worksheets/data.xml\"/></Relationships>");
+            Put("xl/worksheets/data.xml", sheet.ToString());
+            Put("xl/sharedStrings.xml", $"<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">{shared}</sst>");
+        }
+        return ms.ToArray();
     }
 
     private static async Task<JsonElement> WaitForAsync(Func<Task<JsonElement?>> probe)
