@@ -30,7 +30,8 @@ internal sealed record PlayerOptions
           --mute              No sound (testing)
           --intro SECONDS     "Next up" card length (default 2)
           --dev               Dev keys: F11 window, D jump near end, S stats
-        Keys: N skip · Space pause · Ctrl+Shift+Q quit
+          --watchdog          Restart the player if it crashes (used by the logon task)
+        Keys: N skip · Space pause · Ctrl+Shift+Q quit (full screen: asks for the admin password)
         """;
 
     public static PlayerOptions Parse(string[] args)
@@ -74,11 +75,17 @@ internal static class Program
             .MinimumLevel.Information()
             .WriteTo.Console(formatProvider: CultureInfo.InvariantCulture)
             .WriteTo.File(Path.Combine(logDir, "player-.log"), formatProvider: CultureInfo.InvariantCulture,
-                rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14,
+                rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14, shared: true,
                 outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
             .CreateLogger();
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Fatal(e.ExceptionObject as Exception, "Unhandled exception");
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Error(e.Exception, "Unobserved task exception"); e.SetObserved(); };
+
+        if (args.Contains("--watchdog"))
+        {
+            try { return Watchdog.Run([.. args.Where(a => a != "--watchdog")]); }
+            finally { Log.CloseAndFlush(); }
+        }
 
         // One player per desktop session: two would both pull songs off the queue.
         using var single = new Mutex(true, @"Local\HSKaraoke.Player", out var first);
@@ -127,11 +134,14 @@ internal sealed class App : Application
             // REST calls carry their own timeouts; the event stream stays open indefinitely.
             var server = new HttpClient { BaseAddress = Program.Options.Server, Timeout = Timeout.InfiniteTimeSpan };
             var webhook = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            desktop.MainWindow = new PlayerWindow(Program.Options, server, webhook);
+            // The quit-password check must not keep the admin cookie the login endpoint hands out.
+            var guard = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = Program.Options.Server };
+            desktop.MainWindow = new PlayerWindow(Program.Options, server, webhook, guard);
             desktop.Exit += (_, _) =>
             {
                 server.Dispose();
                 webhook.Dispose();
+                guard.Dispose();
             };
         }
         base.OnFrameworkInitializationCompleted();

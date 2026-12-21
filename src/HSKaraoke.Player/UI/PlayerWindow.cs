@@ -35,6 +35,9 @@ internal sealed class PlayerWindow : Window
     private readonly KaraokeServerClient _server;
     private readonly PlayerController _controller;
     private readonly HomeAssistantNotifier _lights;
+    private readonly ExitGuard _exitGuard;
+    private readonly ExitPrompt _exit = new(TimeProvider.System);
+    private bool _quitting;
     private readonly SleepBlocker _sleep = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly DispatcherTimer _tick, _sync;
@@ -53,8 +56,14 @@ internal sealed class PlayerWindow : Window
     private readonly Border _smallQrBox, _banner, _toast;
     private readonly QrCodeView _smallQr;
     private readonly TextBlock _bannerText, _toastText, _status, _paused, _stats;
+    // Quit prompt (kiosk mode)
+    private readonly Border _exitBox;
+    private readonly TextBlock _exitMask, _exitMessage;
 
-    public PlayerWindow(PlayerOptions options, HttpClient serverHttp, HttpClient webhookHttp)
+    /// <summary>Full screen without --dev: Alt+F4 is ignored and quitting needs the admin password.</summary>
+    private bool Kiosk => !_options.Windowed && !_options.Dev;
+
+    public PlayerWindow(PlayerOptions options, HttpClient serverHttp, HttpClient webhookHttp, HttpClient exitGuardHttp)
     {
         _options = options;
         Title = "HS Karaoke Player";
@@ -67,6 +76,7 @@ internal sealed class PlayerWindow : Window
         _server = new KaraokeServerClient(serverHttp);
         _controller = new PlayerController(_server, _engine, TimeProvider.System, new PlayerTimings { Intro = options.Intro });
         _lights = new HomeAssistantNotifier(webhookHttp, TimeProvider.System);
+        _exitGuard = new ExitGuard(exitGuardHttp);
 
         // ---- Idle screen -------------------------------------------------------------------------
         _idleTitle = Label("HS KARAOKE", 150, Text, FontWeight.Black);
@@ -115,6 +125,16 @@ internal sealed class PlayerWindow : Window
         _stats.Background = Shade;
         _stats.IsVisible = false;   // dev: S toggles
 
+        _exitMask = Label("", 60, Text, FontWeight.Black);
+        _exitMessage = Label("", 32, Muted, FontWeight.SemiBold);
+        _exitMessage.TextWrapping = TextWrapping.Wrap;
+        _exitBox = new Border
+        {
+            Width = 900, Height = 330, Background = Shade, Padding = new Thickness(48, 36), CornerRadius = new CornerRadius(18),
+            BorderBrush = Pink, BorderThickness = new Thickness(0, 6, 0, 0), IsVisible = false,
+            Child = new StackPanel { Spacing = 18, Children = { Label("QUIT PLAYER", 54, Pink, FontWeight.Black), _exitMask, _exitMessage } },
+        };
+
         var overlay = new Canvas { Width = StageW, Height = StageH };
         Place(overlay, _idle, 0, 0);
         Place(overlay, _intro, 0, 0);
@@ -124,6 +144,7 @@ internal sealed class PlayerWindow : Window
         Place(overlay, _paused, 700, 470);
         Place(overlay, _status, 60, 1030);
         Place(overlay, _stats, 60, 140);
+        Place(overlay, _exitBox, 510, 375);
 
         Content = new Grid
         {
@@ -155,6 +176,13 @@ internal sealed class PlayerWindow : Window
 
         Opened += (_, _) => OnOpened();
         KeyDown += OnKey;
+        TextInput += (_, e) =>
+        {
+            if (!_exit.Active) return;
+            _exit.Type(e.Text);
+            RenderExit();
+            e.Handled = true;
+        };
     }
 
     private void OnOpened()
@@ -164,6 +192,7 @@ internal sealed class PlayerWindow : Window
             var screens = Screens.All;
             if (_options.Screen is { } i && i >= 0 && i < screens.Count) Position = screens[i].Bounds.Position;
             WindowState = WindowState.FullScreen;
+            Topmost = true;   // stays above toasts and pop-ups that would otherwise cover the TV
         }
         _sleep.Start();
         _tick.Start();
@@ -208,6 +237,11 @@ internal sealed class PlayerWindow : Window
 
     private async Task OnTickAsync()
     {
+        if (_exit.Expired)
+        {
+            _exit.Close();
+            RenderExit();
+        }
         await _controller.TickAsync(_stop.Token);
         _ = _lights.Update(_controller.DesiredLights(_idleLightsDelay));   // fire and forget; failures are logged
 
@@ -261,12 +295,23 @@ internal sealed class PlayerWindow : Window
 
     private void OnKey(object? sender, KeyEventArgs e)
     {
+        if (_exit.Active)
+        {
+            OnExitPromptKey(e.Key);
+            e.Handled = true;   // typing a password must not skip or pause the song
+            return;
+        }
+
         var dev = _options.Dev;
         switch (e.Key)
         {
             case Key.Q when e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift):
-                Log.Information("Quit from the keyboard");
-                Close();
+                if (Kiosk)
+                {
+                    _exit.Open();
+                    RenderExit();
+                }
+                else Quit("keyboard");
                 break;
             case Key.N:
                 Run(() => _controller.SkipAsync(_stop.Token));
@@ -284,6 +329,59 @@ internal sealed class PlayerWindow : Window
                 _stats.IsVisible = !_stats.IsVisible;
                 break;
         }
+    }
+
+    private void OnExitPromptKey(Key key)
+    {
+        switch (key)
+        {
+            case Key.Escape:
+                _exit.Close();
+                break;
+            case Key.Back:
+                _exit.Backspace();
+                break;
+            case Key.Enter:
+                if (_exit.Submit() is { } password) Run(() => CheckExitAsync(password));
+                break;
+        }
+        RenderExit();
+    }
+
+    private async Task CheckExitAsync(string password)
+    {
+        RenderExit();
+        var result = await _exitGuard.CheckAsync(password, _stop.Token);
+        Log.Information("Quit password check: {Result}", result);
+        if (result is ExitCheck.Allowed or ExitCheck.NotConfigured) Quit("keyboard, admin password");
+        else _exit.Fail(ExitGuard.Describe(result));
+        RenderExit();
+    }
+
+    private void RenderExit()
+    {
+        _exitBox.IsVisible = _exit.Active;
+        _exitMask.Text = _exit.Length == 0 ? "_" : _exit.Mask;
+        _exitMessage.Text = _exit.Message;
+    }
+
+    private void Quit(string how)
+    {
+        Log.Information("Quit from the {How}", how);
+        _quitting = true;
+        _exit.Close();
+        Close();
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        // Alt+F4 on the TV would leave the guests with a desktop. Sign-out and shutdown still close normally.
+        if (Kiosk && !_quitting && !e.IsProgrammatic && e.CloseReason == WindowCloseReason.WindowClosing)
+        {
+            Log.Information("Ignored a window close request in kiosk mode");
+            e.Cancel = true;
+        }
+        base.OnClosing(e);
     }
 
     protected override void OnClosed(EventArgs e)

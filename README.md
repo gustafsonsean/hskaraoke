@@ -14,7 +14,8 @@ Rebuild of HS Karaoke as a .NET 10 appliance: an ASP.NET Core server (phone UI, 
 | 4. Player | ✅ Avalonia + libmpv full-screen player: idle/QR screen, "next up" card, up-next banner, toasts, Home Assistant webhook, sleep blocking, outage-safe playback. **4-hour soak on the karaoke PC still to run** (`dev\soak.ps1`) |
 | 5. Import + admin | ✅ Admin page at `/admin`: YouTube playlist/video/channel import with a review grid, background download pipeline (yt-dlp → probe → EBU R128 loudness), library editing, dashboard, settings. YouTube Data API listing and spectrum files are deferred (Phases 6 and 8) |
 | 6. Popularity | ✅ View-count snapshots every 6 h (YouTube Data API with a key, yt-dlp without), hotness score + daily rank movement, HOT tab with sparklines, admin status + "Snapshot now" |
-| 9. Packaging & kiosk | Next (7–8, audio and visualizer, wait for the hardware) |
+| 9. Packaging & kiosk | ✅ Self-contained release build, Windows installer (service, player at sign-in with watchdog, firewall, power plan, optional auto-logon user), Linux install/uninstall, kiosk player (on top, Alt+F4 ignored, admin password to quit). **Fresh-PC install + reboot test still to run on the karaoke PC.** No MSI yet (WiX not downloaded) |
+| Next | 10. Hardening; 7–8 (audio and visualizer) wait for the hardware |
 
 ## Layout
 
@@ -30,8 +31,9 @@ dev/HSKaraoke.DevSeed   Loads yt-dlp downloads (*.info.json + mp4) into a databa
 dev/*.ps1               soak.ps1 (keeps the queue fed, summarises the player log), fake-home-assistant.ps1
 tests/                  xUnit v3 (Microsoft Testing Platform)
 spikes/                 Phase 0 prototypes (separate solution: HSKaraoke.Spikes.sln)
-installer/windows       Install-HSKaraoke.ps1 / Uninstall-HSKaraoke.ps1 (Windows service)
-installer/linux         hskaraoke.service + install.sh (systemd)
+installer/Build-Release.ps1  Self-contained release folder / archive for one platform
+installer/windows       Install / Uninstall scripts (+ .cmd launchers): service, player task, firewall, power, auto-logon
+installer/linux         hskaraoke.service, install.sh, uninstall.sh (systemd + desktop autostart)
 tools/                  Local yt-dlp / Deno / ffmpeg / libmpv binaries (not in git)
 ```
 
@@ -70,13 +72,13 @@ One-time on Windows: put `libmpv-2.dll` in `tools\mpv\` (the Phase 0 build: shin
 dotnet run --project src\HSKaraoke.Player -- --windowed --dev
 ```
 
-Full screen is the default. Options (`--help` lists them): `--server URL` (default `http://localhost:8080`), `--windowed`, `--screen N`, `--hwdec`, `--audio-device`, `--intro SECONDS`, `--mute`, `--dev`.
+Full screen is the default. Options (`--help` lists them): `--server URL` (default `http://localhost:8080`), `--windowed`, `--screen N`, `--hwdec`, `--audio-device`, `--intro SECONDS`, `--mute`, `--dev`, `--watchdog` (runs the player as a child process and restarts it after a crash; a normal quit ends both).
 
 | Key | Action |
 |---|---|
 | N | Skip the current song (not counted as a play) |
 | Space | Pause / resume |
-| Ctrl+Shift+Q | Quit |
+| Ctrl+Shift+Q | Quit. Full screen (kiosk) asks for the admin password on the TV first: type it, Enter; Esc cancels. With no admin password set up, it quits at once. `--windowed` / `--dev` quit without asking |
 | F11, D, S | With `--dev`: window toggle, jump to 25 s before the end, playback stats |
 
 How it behaves:
@@ -84,6 +86,7 @@ How it behaves:
 - Only a natural end counts as a play. Skips from phones stop the video at once.
 - Missing or unplayable videos, and playback that stops progressing for 20 seconds, show an error and move on to the next song.
 - If the server goes away, the current song keeps playing. Its end is reported when the server is back and is never replayed.
+- Full screen stays on top of other windows and ignores Alt+F4; signing out and shutting down still close it.
 - Keeps the PC and screen awake. One player per desktop session. Logs: `%LOCALAPPDATA%\HSKaraoke\logs\player-*.log` (playback stats every minute).
 
 **Join address and Home Assistant** come from server settings, which the host edits on the admin page (**Settings**) or with `GET/PUT /api/admin/settings`:
@@ -103,26 +106,45 @@ The v3.4 zip contained a Home Assistant webhook ID; **create a new webhook ID** 
 .\dev\soak.ps1 -Hours 4
 ```
 
-## Install as a service
+## Install on the karaoke PC
 
-Windows (run PowerShell as Administrator):
-
-```powershell
-dotnet publish src\HSKaraoke.Server -c Release -r win-x64 --self-contained -o publish\win-x64
-```
+**1. Build a release** (on a dev machine with the .NET SDK and the `tools\` binaries):
 
 ```powershell
-.\installer\windows\Install-HSKaraoke.ps1 -SourceDir publish\win-x64
+.\installer\Build-Release.ps1 -Archive
 ```
 
-This registers the `HSKaraoke` service (automatic start, restart on failure, virtual account `NT SERVICE\HSKaraoke`), grants it the data folder, and opens port 8080 for **Private** networks only. Running it again upgrades in place. `Uninstall-HSKaraoke.ps1` removes everything except the data folder; `-RemoveData` deletes that too, after asking.
+This makes `release\HSKaraoke-<version>-win-x64\` (about 820 MB) and a `.zip`: a self-contained `server\` (with yt-dlp, Deno and ffmpeg in `server\tools\`), `player\` (with libmpv) and the install scripts. The karaoke PC needs no .NET install. `-Runtime linux-x64` builds the Linux version (no bundled tools; the distribution's packages are used).
 
-Linux:
+**2. Windows:** copy the folder to the karaoke PC and run, as Administrator, from inside it:
+
+```powershell
+.\Install-HSKaraoke.ps1 -KioskUser karaoke -CreateKioskUser -AutoLogon
+```
+
+(or right-click `Install.cmd` → Run as administrator, which runs it without options). What it does, each step safe to repeat:
+
+| Step | Detail |
+|---|---|
+| Files | `C:\Program Files\HSKaraoke\server` and `\player`, mirrored on upgrade. Data stays in `C:\ProgramData\HSKaraoke` |
+| Server | `HSKaraoke` service: automatic start, restart on failure, virtual account `NT SERVICE\HSKaraoke` with write access to the data folder only |
+| Firewall | TCP 8080 inbound, **Private** profile only (set the PC's network to Private) |
+| TV user (`-KioskUser`, `-CreateKioskUser`) | A standard (non-admin) local user. You choose its password at the prompt; it is typed hidden |
+| Auto-logon (`-AutoLogon`) | Windows signs that user in at boot. The password is checked, then stored only as an LSA secret (as Sysinternals Autologon does), never in a file or plain-text registry value |
+| Power (`-SkipPower` to leave alone) | Activates a copy of the current plan named "HS Karaoke": never sleep, hibernate or turn off the display, no password on wake |
+| Player (`-SkipPlayer` to leave out) | Task Scheduler `\HSKaraoke\HS Karaoke Player` starts the player at sign-in (the TV user's, or anyone's without `-KioskUser`) with `--watchdog`, normal priority, no time limit. `-Screen N` picks the display |
+
+Afterwards: sign in as the TV user once with a keyboard to finish Windows' first-run screens, set the admin password at `http://localhost:8080/admin`, then **restart**. Done when: the TV shows the HS Karaoke join screen with no keyboard. Windows Update active hours (Settings → Windows Update → Advanced) are worth setting to cover karaoke evenings.
+
+Uninstall: `Uninstall-HSKaraoke.ps1` (or `Uninstall.cmd`) removes the task, auto-logon (deletes the LSA secret and restores the previous sign-in settings), the power plan (back to the previous one), service, firewall rule and program files, using `C:\Program Files\HSKaraoke\install-state.json`. It keeps the data folder unless `-RemoveData`, and the TV user unless `-RemoveKioskUser` (only if the installer created it). Both ask first, because they delete for good.
+
+**Linux** (Debian/Ubuntu tested layout; needs `libmpv2`, `ffmpeg` and `yt-dlp`, plus `deno` recommended; the script warns about missing ones). Create the TV user yourself (`sudo adduser karaoke`), unpack the `.tar.gz`, then:
 
 ```bash
-dotnet publish src/HSKaraoke.Server -c Release -r linux-x64 --self-contained -o publish/linux-x64
-sudo installer/linux/install.sh publish/linux-x64
+sudo bash install.sh --kiosk-user karaoke --autologin
 ```
+
+Server: systemd `hskaraoke.service` (`Restart=always`, data in `/var/lib/hskaraoke`). Player: desktop autostart entry for that user with `--watchdog`. `--autologin` configures GDM or LightDM; turn off screen blanking and lock in the desktop settings. ufw (if active): port 8080 from private address ranges only. Uninstall: `sudo /opt/hskaraoke/uninstall.sh` (`--remove-data` also deletes the library, after asking).
 
 ## Admin page
 

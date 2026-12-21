@@ -12,3 +12,4 @@ tools/
 design-time.db*
 TestResults/
 publish/
+release/

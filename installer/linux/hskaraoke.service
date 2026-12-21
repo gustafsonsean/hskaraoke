@@ -7,13 +7,17 @@ Wants=network-online.target
 Type=notify
 User=hskaraoke
 Group=hskaraoke
-WorkingDirectory=/opt/hskaraoke
-ExecStart=/opt/hskaraoke/HSKaraoke.Server
+WorkingDirectory=/opt/hskaraoke/server
+ExecStart=/opt/hskaraoke/server/HSKaraoke.Server
 Environment=DOTNET_ENVIRONMENT=Production
 Environment=HSKaraoke__DataDir=/var/lib/hskaraoke
 Environment=URLS=http://0.0.0.0:8080
-# Creates /var/lib/hskaraoke owned by the service user.
+# yt-dlp and Deno keep their caches here (the service user has no home folder).
+Environment=XDG_CACHE_HOME=/var/cache/hskaraoke
+Environment=DENO_DIR=/var/cache/hskaraoke/deno
+# Creates /var/lib/hskaraoke and /var/cache/hskaraoke owned by the service user.
 StateDirectory=hskaraoke
+CacheDirectory=hskaraoke
 Restart=always
 RestartSec=5
 TimeoutStopSec=30
