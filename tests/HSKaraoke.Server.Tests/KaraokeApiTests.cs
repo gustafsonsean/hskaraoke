@@ -60,7 +60,7 @@ public sealed class KaraokeApiTests : IAsyncLifetime
         Assert.False(bobView[0].GetProperty("isMine").GetBoolean());
 
         Assert.Equal(HttpStatusCode.Forbidden, (await bob.DeleteAsync(new Uri($"/api/queue/{id}", UriKind.Relative), Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await alice.PostAsJsonAsync($"/api/queue/{id}/move", new { position = 1 }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await alice.PostAsJsonAsync($"/api/queue/{id}/move", new { position = 1 }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await alice.DeleteAsync(new Uri($"/api/queue/{id}", UriKind.Relative), Ct)).StatusCode);
     }
 
@@ -93,6 +93,40 @@ public sealed class KaraokeApiTests : IAsyncLifetime
 
         var song = await Json(await remote.GetAsync(new Uri($"/api/songs/{_songB}", UriKind.Relative), Ct));
         Assert.Equal(1, song.GetProperty("plays").GetInt32());
+    }
+
+    [Fact]
+    public async Task Host_can_let_every_guest_skip_reorder_and_remove()
+    {
+        using var alice = Guest("alice");
+        using var bob = Guest("bob");
+        var a = (await Json(await alice.PostAsJsonAsync("/api/queue", new { songId = _songA, nickname = "Alice" }, Ct))).GetProperty("id").GetInt32();
+        var b = (await Json(await alice.PostAsJsonAsync("/api/queue", new { songId = _songB, nickname = "Alice" }, Ct))).GetProperty("id").GetInt32();
+
+        // Off by default: Bob can't touch Alice's songs.
+        Assert.False((await Json(await bob.GetAsync(new Uri("/api/me", UriKind.Relative), Ct))).GetProperty("canManageQueue").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await bob.PostAsJsonAsync($"/api/queue/{b}/move", new { position = 1 }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await bob.DeleteAsync(new Uri($"/api/queue/{a}", UriKind.Relative), Ct)).StatusCode);
+
+        using var host = Local();
+        await host.PostAsJsonAsync("/api/admin/setup", new { password = Password }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.PutAsJsonAsync("/api/admin/settings", new Dictionary<string, object> { ["guests.can_manage_queue"] = true }, Ct)).StatusCode);
+
+        Assert.True((await Json(await bob.GetAsync(new Uri("/api/me", UriKind.Relative), Ct))).GetProperty("canManageQueue").GetBoolean());
+        var moved = await bob.PostAsJsonAsync($"/api/queue/{b}/move", new { position = 1 }, Ct);
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        Assert.Equal(1, (await Json(moved)).GetProperty("position").GetInt32());
+
+        Assert.Equal(HttpStatusCode.OK, (await host.PostAsync(new Uri("/api/player/next", UriKind.Relative), null, Ct)).StatusCode);   // B starts
+        var skipped = await bob.PostAsync(new Uri("/api/queue/skip", UriKind.Relative), null, Ct);
+        Assert.Equal(HttpStatusCode.OK, skipped.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await bob.DeleteAsync(new Uri($"/api/queue/{a}", UriKind.Relative), Ct)).StatusCode);
+        Assert.Equal(0, (await Json(await bob.GetAsync(new Uri("/api/queue", UriKind.Relative), Ct))).GetArrayLength());
+
+        // Off again: back to own songs only.
+        await host.PutAsJsonAsync("/api/admin/settings", new Dictionary<string, object> { ["guests.can_manage_queue"] = false }, Ct);
+        var c = (await Json(await alice.PostAsJsonAsync("/api/queue", new { songId = _songA, nickname = "Alice" }, Ct))).GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.Forbidden, (await bob.DeleteAsync(new Uri($"/api/queue/{c}", UriKind.Relative), Ct)).StatusCode);
     }
 
     [Fact]

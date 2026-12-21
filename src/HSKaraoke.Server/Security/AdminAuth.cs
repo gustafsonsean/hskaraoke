@@ -62,6 +62,10 @@ internal static class AdminAuth
 
     public static bool IsAdmin(HttpContext http) => http.User.Identity?.IsAuthenticated == true;
 
+    /// <summary>The caller for queue changes, with the host's "guests manage the queue" setting applied.</summary>
+    public static async Task<QueueCaller> QueueCallerAsync(HttpContext http, SettingsStore settings, CancellationToken ct) =>
+        Caller(http) with { ManagesQueue = !IsAdmin(http) && await settings.GetAsync(SettingKeys.GuestsCanManageQueue, false, ct) };
+
     public static QueueCaller Caller(HttpContext http, bool asPlayer = false) => new(
         http.Request.Headers[GuestTokenHeader].FirstOrDefault(),
         IsAdmin: IsAdmin(http),

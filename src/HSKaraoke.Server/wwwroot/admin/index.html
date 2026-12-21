@@ -115,6 +115,7 @@
         <label class="field-label">Webhook URL <span class="muted">(blank = off)</span>
           <input class="field" id="setWebhook" type="url" placeholder="http://homeassistant.local:8123/api/webhook/[WEBHOOK_ID]"></label>
         <label class="field-label">Seconds idle before lights go back to "idle"
+        <label class="check"><input type="checkbox" id="setManageQueue"> Any guest may skip, reorder and remove songs in the queue <span class="muted">(for a party of friends)</span></label>
           <input class="field short" id="setIdle" type="number" min="0" max="3600"></label>
         <h3>YouTube popularity</h3>
         <label class="field-label">YouTube Data API key <span class="muted" id="apiKeyState"></span>

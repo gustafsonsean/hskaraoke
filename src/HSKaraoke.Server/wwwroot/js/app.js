@@ -19,7 +19,7 @@ const state = {
   artistId: null,
   songs: [], queue: [], facets: null,
   yt: null,               // last YouTube search { q, hits }, kept so live refreshes don't wipe it
-  me: { isAdmin: false, isLocal: false, adminConfigured: false, canReserveNext: true, canAddYoutube: false },
+  me: { isAdmin: false, isLocal: false, adminConfigured: false, canReserveNext: true, canAddYoutube: false, canManageQueue: false },
 };
 
 // ---- Identity: nickname + random per-browser token (crypto.randomUUID needs HTTPS, so build one) ----
@@ -315,14 +315,15 @@ async function checkPending() {
 }
 
 function renderQueue() {
-  const admin = state.me.isAdmin;
+  const admin = state.me.isAdmin || state.me.canManageQueue;   // the host, or everyone when the host allows it
   const waiting = state.queue.filter(q => q.status === 'queued');
   const rows = state.queue.map(q => {
     const playing = q.status === 'playing';
     let actions = '';
     if (playing && (admin || q.isMine)) actions += `<button class="btn small next" data-action="skip">SKIP ▶▶</button>`;
     if (!playing && admin) {
-      actions += `<button class="btn small" data-action="move" data-id="${q.id}" data-pos="${q.position - 1}" ${q.position === 1 ? 'disabled' : ''}>↑</button> `
+      actions += (q.position > 2 ? `<button class="btn small next" data-action="move" data-id="${q.id}" data-pos="1" title="Play next">⤒</button> ` : '')
+        + `<button class="btn small" data-action="move" data-id="${q.id}" data-pos="${q.position - 1}" ${q.position === 1 ? 'disabled' : ''}>↑</button> `
         + `<button class="btn small" data-action="move" data-id="${q.id}" data-pos="${q.position + 1}" ${q.position === waiting.length ? 'disabled' : ''}>↓</button> `;
     }
     if (!playing && (admin || q.isMine)) actions += `<button class="btn small danger" data-action="remove" data-id="${q.id}">✕</button>`;
@@ -341,7 +342,7 @@ function renderNow() {
   if (!p || state.view === 'queue') { box.hidden = true; return; }
   const t = titleLines(p.song);
   box.innerHTML = `<div><div class="label">NOW SINGING</div><div class="t">${esc(t.first)}</div><div class="by">${esc(p.nickname)}</div></div>`
-    + (state.me.isAdmin || p.isMine ? '<button class="btn small next" data-action="skip">SKIP ▶▶</button>' : '');
+    + (state.me.isAdmin || state.me.canManageQueue || p.isMine ? '<button class="btn small next" data-action="skip">SKIP ▶▶</button>' : '');
   box.hidden = false;
 }
 
@@ -512,6 +513,10 @@ function connect() {
   es.addEventListener('ping', () => setConn(true));
   for (const t of ['queue-added', 'queue-removed', 'queue-reordered']) es.addEventListener(t, () => { setConn(true); scheduleRefresh(false); });
   es.addEventListener('current-changed', () => { setConn(true); scheduleRefresh(true); }); // play counts change
+  es.addEventListener('settings-changed', () => {   // e.g. the host lets guests manage the queue
+    setConn(true);
+    loadMe().then(() => { if (state.view === 'queue') renderQueue(); renderNow(); }).catch(fail);
+  });
   es.addEventListener('hot-changed', () => { setConn(true); if (state.view === 'hot') scheduleRefresh(true); });
   es.onerror = () => setConn(false);
 }

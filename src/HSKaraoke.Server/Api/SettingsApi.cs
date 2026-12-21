@@ -28,6 +28,7 @@ internal static class SettingsApi
         [SettingKeys.HomeAssistantWebhookUrl] = new(HttpUrl, ""),
         [SettingKeys.HomeAssistantIdleSeconds] = new(v => IntIn(v, 0, 3600), 15),
         [SettingKeys.GuestsCanReserveNext] = new(v => v.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : "must be true or false", true),
+        [SettingKeys.GuestsCanManageQueue] = new(v => v.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : "must be true or false", false),
         [SettingKeys.GuestsCanAddYoutube] = new(v => v.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : "must be true or false", true),
         [SettingKeys.YoutubeApiKey] = new(ApiKey, ""),
         [SettingKeys.SnapshotIntervalHours] = new(v => IntIn(v, 1, 168), PopularityService.DefaultIntervalHours),

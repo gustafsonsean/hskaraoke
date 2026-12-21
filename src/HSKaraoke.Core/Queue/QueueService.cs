@@ -8,8 +8,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HSKaraoke.Core.Queue;
 
-/// <summary>Who is asking. Guests are identified only by a random per-browser token.</summary>
-public sealed record QueueCaller(string? GuestToken, bool IsAdmin = false, bool IsPlayer = false)
+/// <summary>
+/// Who is asking. Guests are identified only by a random per-browser token. <paramref name="ManagesQueue"/>:
+/// the host lets every guest skip, move and remove any song (setting <c>guests.can_manage_queue</c>).
+/// </summary>
+public sealed record QueueCaller(string? GuestToken, bool IsAdmin = false, bool IsPlayer = false, bool ManagesQueue = false)
 {
     public static readonly QueueCaller Player = new(null, IsPlayer: true);
     public static readonly QueueCaller Admin = new(null, IsAdmin: true);
@@ -167,11 +170,11 @@ public sealed partial class QueueService(
         return QueueOutcome.Success<bool>(wasPlaying);
     }
 
-    /// <summary>Moves a waiting entry to a 1-based position (clamped). Staff only.</summary>
+    /// <summary>Moves a waiting entry to a 1-based position (clamped). Staff, or guests when the host allows it.</summary>
     public async Task<QueueOutcome<int>> MoveAsync(QueueCaller caller, int entryId, int toPosition, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(caller);
-        if (!caller.IsStaff) return QueueOutcome.Fail<int>(QueueError.NotAllowed);
+        if (!caller.IsStaff && !caller.ManagesQueue) return QueueOutcome.Fail<int>(QueueError.NotAllowed);
         int position;
         await gate.Semaphore.WaitAsync(ct);
         try
@@ -275,7 +278,7 @@ public sealed partial class QueueService(
         string.IsNullOrWhiteSpace(token) || token.Length > 64 ? null : token.Trim();
 
     private static bool CanManage(QueueCaller caller, QueueEntry entry) =>
-        caller.IsStaff || (entry.GuestToken is not null && entry.GuestToken == CleanToken(caller.GuestToken));
+        caller.IsStaff || caller.ManagesQueue || (entry.GuestToken is not null && entry.GuestToken == CleanToken(caller.GuestToken));
 
     private void EndPlaying(QueueEntry entry, bool completed)
     {

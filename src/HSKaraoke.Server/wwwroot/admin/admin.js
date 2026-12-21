@@ -446,6 +446,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-action]');
   if (b) {
     const id = b.dataset.id;
+  $('#setManageQueue').checked = !!s['guests.can_manage_queue'];
     try {
       switch (b.dataset.action) {
         case 'skip': await api('/api/queue/skip', { method: 'POST' }); break;
@@ -465,6 +466,7 @@ document.addEventListener('click', async e => {
           break;
         }
         case 'delete-failed': {
+        'guests.can_manage_queue': $('#setManageQueue').checked,
           if (!confirm(`Delete all ${b.dataset.count} song(s) whose download failed?\n\nThis can't be undone. They can be imported again later.`)) break;
           const r = await api('/api/admin/songs/delete-failed', { method: 'POST' });
           toast(`${r.deleted} failed song(s) deleted.`);

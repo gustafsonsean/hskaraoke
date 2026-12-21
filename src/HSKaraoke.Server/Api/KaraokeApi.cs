@@ -20,6 +20,7 @@ internal static class KaraokeApi
             isLocal = AdminAuth.IsLocal(http),
             adminConfigured = await AdminAuth.IsConfiguredAsync(settings, ct),
             canReserveNext = AdminAuth.IsAdmin(http) || await settings.GetAsync(SettingKeys.GuestsCanReserveNext, true, ct),
+            canManageQueue = AdminAuth.IsAdmin(http) || await settings.GetAsync(SettingKeys.GuestsCanManageQueue, false, ct),
             canAddYoutube = AdminAuth.IsAdmin(http) || await settings.GetAsync(SettingKeys.GuestsCanAddYoutube, true, ct),
         });
 
@@ -55,15 +56,15 @@ internal static class KaraokeApi
         api.MapPost("/queue", async (ReserveRequest req, HttpContext http, QueueService queue, CancellationToken ct) =>
             ToResult(await queue.ReserveAsync(AdminAuth.Caller(http), req.SongId, req.Nickname, req.Next, ct), created: true));
 
-        api.MapDelete("/queue/{id:int}", async (int id, HttpContext http, QueueService queue, CancellationToken ct) =>
-            ToResult(await queue.RemoveAsync(AdminAuth.Caller(http), id, ct), v => new { wasPlaying = v }));
+        // Remove, move and skip: the guest's own songs, or anything when the host lets guests manage the queue.
+        api.MapDelete("/queue/{id:int}", async (int id, HttpContext http, QueueService queue, SettingsStore settings, CancellationToken ct) =>
+            ToResult(await queue.RemoveAsync(await AdminAuth.QueueCallerAsync(http, settings, ct), id, ct), v => new { wasPlaying = v }));
 
-        api.MapPost("/queue/{id:int}/move", async (int id, MoveRequest req, HttpContext http, QueueService queue, CancellationToken ct) =>
-            ToResult(await queue.MoveAsync(AdminAuth.Caller(http), id, req.Position, ct), v => new { position = v }))
-            .RequireAuthorization(AdminAuth.AdminPolicy);
+        api.MapPost("/queue/{id:int}/move", async (int id, MoveRequest req, HttpContext http, QueueService queue, SettingsStore settings, CancellationToken ct) =>
+            ToResult(await queue.MoveAsync(await AdminAuth.QueueCallerAsync(http, settings, ct), id, req.Position, ct), v => new { position = v }));
 
-        api.MapPost("/queue/skip", async (HttpContext http, QueueService queue, CancellationToken ct) =>
-            ToResult(await queue.SkipAsync(AdminAuth.Caller(http), ct), v => new { skipped = v }));
+        api.MapPost("/queue/skip", async (HttpContext http, QueueService queue, SettingsStore settings, CancellationToken ct) =>
+            ToResult(await queue.SkipAsync(await AdminAuth.QueueCallerAsync(http, settings, ct), ct), v => new { skipped = v }));
 
         // ---- Player (same PC, or admin) --------------------------------------------------------
         var player = api.MapGroup("/player");

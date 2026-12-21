@@ -30,6 +30,9 @@ public static class SettingKeys
     /// <summary>Guests may search YouTube and add videos that aren't in the library yet.</summary>
     public const string GuestsCanAddYoutube = "guests.can_add_youtube";
 
+    /// <summary>Every guest may skip, reorder and remove any queued song (a party of friends). Off by default.</summary>
+    public const string GuestsCanManageQueue = "guests.can_manage_queue";
+
     /// <summary>PBKDF2 hash of the admin password (never the password itself).</summary>
     public const string AdminPasswordHash = "admin.password_hash";
 }
