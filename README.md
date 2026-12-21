@@ -108,6 +108,14 @@ The v3.4 zip contained a Home Assistant webhook ID; **create a new webhook ID** 
 
 ## Install on the karaoke PC
 
+**Quickest, from a git checkout on the karaoke PC:** install the [.NET 10 SDK](https://dot.net), copy the `tools\` folder from the dev PC (it isn't in git; `tools\mpv\libmpv-2.dll` is required for the player), then double-click `Install.bat` or run it with options:
+
+```powershell
+.\Install.bat -KioskUser karaoke -CreateKioskUser -AutoLogon
+```
+
+It asks for administrator rights, builds the release (step 1 below) and runs the installer (step 2). After a `git pull`, run it again to upgrade. The steps below do the same by hand, or for installing on a PC without the SDK.
+
 **1. Build a release** (on a dev machine with the .NET SDK and the `tools\` binaries):
 
 ```powershell
