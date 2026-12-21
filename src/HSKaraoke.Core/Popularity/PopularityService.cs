@@ -113,7 +113,8 @@ public sealed class PopularityService(
     {
         var now = Now();
         var weights = await WeightsAsync(ct);
-        var songIds = await db.Songs.AsNoTracking().Where(s => s.IsEnabled).Select(s => s.Id).ToListAsync(ct);
+        // Failed downloads are left out so the chart only ranks songs guests can see.
+        var songIds = await db.Songs.AsNoTracking().Where(s => s.IsEnabled && s.MediaStatus != MediaStatus.Failed && s.MediaStatus != MediaStatus.Missing).Select(s => s.Id).ToListAsync(ct);
         var since = now - Retention - TimeSpan.FromDays(1);
         var history = (await db.ViewSnapshots.AsNoTracking()
                 .Where(v => v.CapturedAt >= since)
@@ -226,7 +227,7 @@ public sealed class PopularityService(
         var now = Now();
         limit = Math.Clamp(limit, 1, 200);
         var top = await db.SongStats.AsNoTracking()
-            .Where(s => s.HotRank != null && s.Song.IsEnabled)
+            .Where(s => s.HotRank != null && s.Song.IsEnabled && s.Song.MediaStatus != MediaStatus.Failed && s.Song.MediaStatus != MediaStatus.Missing)
             .OrderBy(s => s.HotRank).Take(limit)
             .Select(s => new { s.SongId, s.HotRank, s.HotRankPrev, s.ViewsLatest, s.ViewsDelta7d }).ToListAsync(ct);
         var ids = top.Select(t => t.SongId).ToList();

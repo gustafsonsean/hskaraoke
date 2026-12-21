@@ -75,8 +75,8 @@ public sealed record MediaToolPaths(string YtDlp, string? Deno, string Ffmpeg, s
     }
 }
 
-/// <summary>yt-dlp + ffmpeg implementation of <see cref="IMediaTools"/> and <see cref="IYoutubeLister"/>.</summary>
-public sealed class ExternalMediaTools(MediaToolPaths tools, MediaToolOptions options) : IMediaTools, IYoutubeLister
+/// <summary>yt-dlp + ffmpeg implementation of <see cref="IMediaTools"/>, <see cref="IYoutubeLister"/> and <see cref="IYoutubeSearch"/>.</summary>
+public sealed class ExternalMediaTools(MediaToolPaths tools, MediaToolOptions options) : IMediaTools, IYoutubeLister, IYoutubeSearch
 {
     private IEnumerable<string> CommonYtDlpArgs()
     {
@@ -104,6 +104,19 @@ public sealed class ExternalMediaTools(MediaToolPaths tools, MediaToolOptions op
             throw new InvalidOperationException(ProcessRunner.LastError(result.StdErr) ?? $"yt-dlp exited with {result.ExitCode}");
         using var json = JsonDocument.Parse(result.StdOut);
         return YtDlpListingParser.Parse(json.RootElement);
+    }
+
+    public async Task<IReadOnlyList<ListedVideo>> SearchAsync(string query, int count, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        // "ytsearchN:<text>" is a yt-dlp pseudo-URL; arguments go straight to the process (no shell), after "--".
+        var term = $"ytsearch{Math.Clamp(count, 1, 50).ToString(CultureInfo.InvariantCulture)}:{query}";
+        string[] args = [.. CommonYtDlpArgs(), "--flat-playlist", "-J", "--", term];
+        var result = await ProcessRunner.RunAsync(tools.YtDlp, args, TimeSpan.FromMinutes(1), ct);
+        if (result.ExitCode != 0 || string.IsNullOrWhiteSpace(result.StdOut))
+            throw new InvalidOperationException(ProcessRunner.LastError(result.StdErr) ?? $"yt-dlp exited with {result.ExitCode}");
+        using var json = JsonDocument.Parse(result.StdOut);
+        return YtDlpListingParser.Parse(json.RootElement).Videos;
     }
 
     public async Task<DownloadResult> DownloadAsync(string videoId, string mediaDir, string infoDir, Action<double> onProgress, CancellationToken ct)

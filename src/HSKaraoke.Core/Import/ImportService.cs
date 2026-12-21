@@ -375,6 +375,42 @@ public sealed class ImportService(
         return ImportResult.Success(Summary(job));
     }
 
+    /// <summary>
+    /// Puts one video straight into the library (a guest's "add from YouTube"): a one-item job committed at once,
+    /// so it still shows in the import history. Returns the song id, or the existing song's id if the video is
+    /// already in the library. The media pipeline downloads it afterwards.
+    /// </summary>
+    public async Task<ImportResult<int>> AddVideoAsync(ListedVideo video, string note, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(video);
+        if (!YoutubeUrls.IsVideoId(video.Id)) return ImportResult.Fail<int>(ImportError.Invalid, "not a YouTube video");
+        if (video.Unavailable) return ImportResult.Fail<int>(ImportError.Invalid, "that video is private or deleted");
+
+        var existing = await db.Songs.AsNoTracking().Where(s => s.YoutubeVideoId == video.Id).Select(s => (int?)s.Id).FirstOrDefaultAsync(ct);
+        if (existing is { } id) return ImportResult.Success(id);
+
+        var job = new ImportJob
+        {
+            Id = Guid.NewGuid(),
+            Kind = ImportKind.SingleVideo,
+            SourceUrl = YoutubeUrls.VideoUrl(video.Id),
+            Title = Truncate(note, 500),
+            Status = ImportJobStatus.AwaitingReview,
+            CreatedAt = clock.GetUtcNow().UtcDateTime,
+        };
+        foreach (var item in await BuildItemsAsync(new Listing(video.Title, video.ChannelName, video.ChannelId, [video]), ct)) job.Items.Add(item);
+        job.Total = job.Items.Count;
+        db.ImportJobs.Add(job);
+        await db.SaveChangesAsync(ct);
+
+        var committed = await CommitAsync(job.Id, ct);
+        if (!committed.Ok) return ImportResult.Fail<int>(committed.Error, committed.Message);
+        var result = await db.ImportItems.AsNoTracking().Where(i => i.JobId == job.Id).Select(i => new { i.SongId, i.Error }).SingleAsync(ct);
+        return result.SongId is { } songId
+            ? ImportResult.Success(songId)
+            : ImportResult.Fail<int>(ImportError.Invalid, result.Error ?? "the video could not be added");
+    }
+
     /// <returns>True when a new song was created.</returns>
     private async Task<bool> CommitItemAsync(ImportItem item, CancellationToken ct)
     {

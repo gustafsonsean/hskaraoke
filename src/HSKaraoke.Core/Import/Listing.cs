@@ -21,6 +21,12 @@ public interface IYoutubeLister
     Task<Listing> ListAsync(YoutubeSource source, CancellationToken ct);
 }
 
+/// <summary>Searches YouTube (yt-dlp "ytsearch" in production, a fake in tests).</summary>
+public interface IYoutubeSearch
+{
+    Task<IReadOnlyList<ListedVideo>> SearchAsync(string query, int count, CancellationToken ct);
+}
+
 /// <summary>Reads the output of <c>yt-dlp -J --flat-playlist</c> (a playlist, or a single video's info).</summary>
 public static class YtDlpListingParser
 {

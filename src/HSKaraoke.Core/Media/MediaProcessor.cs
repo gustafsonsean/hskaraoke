@@ -4,6 +4,7 @@ using HSKaraoke.Core.Configuration;
 using HSKaraoke.Core.Data;
 using HSKaraoke.Core.Domain;
 using HSKaraoke.Core.Import;
+using HSKaraoke.Core.Library;
 using HSKaraoke.Core.Queue;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -112,6 +113,7 @@ public sealed partial class MediaProcessor(
                 .SetProperty(s => s.MediaError, error), CancellationToken.None);
         }
         events.Publish(AdminEvents.LibraryChanged, new { songId });
+        events.Publish(LibraryEvents.SongMedia, new { songId, ready = final == MediaStatus.Ready });
         report(new MediaProgress(songId, song.TitleNative, final, null));
     }
 

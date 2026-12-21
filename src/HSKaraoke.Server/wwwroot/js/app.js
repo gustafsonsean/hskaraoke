@@ -18,7 +18,8 @@ const state = {
   facet: null,            // { type: 'language'|'provider'|'genre', value }
   artistId: null,
   songs: [], queue: [], facets: null,
-  me: { isAdmin: false, isLocal: false, adminConfigured: false, canReserveNext: true },
+  yt: null,               // last YouTube search { q, hits }, kept so live refreshes don't wipe it
+  me: { isAdmin: false, isLocal: false, adminConfigured: false, canReserveNext: true, canAddYoutube: false },
 };
 
 // ---- Identity: nickname + random per-browser token (crypto.randomUUID needs HTTPS, so build one) ----
@@ -117,6 +118,8 @@ async function loadSongs() {
   }
   state.songs = await api(`/api/songs?${p}`);
   renderSongs();
+  // Nothing in the library: go straight to YouTube.
+  if (q && state.songs.length === 0 && state.me.canAddYoutube && state.view !== 'browse' && !(state.yt && state.yt.q === q)) searchYoutube();
 }
 
 async function loadQueue() {
@@ -192,9 +195,123 @@ function renderSongs() {
     return `<tr><td class="rank ${ranked && i < 3 ? 'podium' : ''}">${i + 1}</td><td>${songCell(s)}</td>`
       + `<td class="plays">${s.plays.toLocaleString()} ${s.plays === 1 ? "play" : "plays"}</td><td class="actions">${actions}</td></tr>`;
   }).join('');
-  $('#main').innerHTML = rows
+  const q = $('#search').value.trim();
+  $('#main').innerHTML = (rows
     ? `<table class="table"><thead><tr><th>#</th><th>Song</th><th class="num">Plays</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
-    : `<div class="empty">${state.view === 'browse' && !state.facet ? 'Pick something above.' : 'No songs found.'}</div>`;
+    : `<div class="empty${q && state.me.canAddYoutube ? ' short' : ''}">${state.view === 'browse' && !state.facet ? 'Pick something above.' : q ? 'Not in the library yet.' : 'No songs found.'}</div>`)
+    + (q && state.me.canAddYoutube && state.view !== 'artist' ? `<div class="ytbox" id="ytBox">${ytOffer()}</div>` : '');
+  if (q && state.yt && state.yt.q === q && $('#ytBox')) renderYoutube(state.yt.hits);
+}
+
+// ---- YouTube: songs that aren't in the library yet ---------------------------------------------------
+const YT_LINK = /^(https?:\/\/)?([a-z]+\.)?(youtube\.com|youtu\.be)\//i;
+const PENDING_KEY = 'hskPendingAdds';
+const PENDING_MAX_AGE = 2 * 60 * 60 * 1000;
+
+/** Songs this phone added that should be reserved once downloaded: { songId: { name, at } }. */
+function pendingAdds() {
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem(PENDING_KEY) || '{}') || {}; } catch { /* corrupt: start over */ }
+  const now = Date.now();
+  for (const [id, p] of Object.entries(map)) if (!p || now - p.at > PENDING_MAX_AGE) delete map[id];
+  return map;
+}
+const savePending = map => localStorage.setItem(PENDING_KEY, JSON.stringify(map));
+
+function ytOffer() {
+  return '<div class="yt-offer">Not here, or not the version you want? '
+    + '<button class="btn small gold" data-action="yt-search">SEARCH YOUTUBE</button></div>';
+}
+
+async function searchYoutube() {
+  const q = $('#search').value.trim();
+  const box = $('#ytBox');
+  if (!box || !q) return;
+  box.innerHTML = '<div class="yt-wait">Searching YouTube for karaoke versions… this takes a few seconds.</div>';
+  try {
+    const hits = await api(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+    state.yt = { q, hits };
+    if ($('#search').value.trim() === q && $('#ytBox')) renderYoutube(hits);
+  } catch (e) {
+    if ($('#ytBox')) $('#ytBox').innerHTML = `<div class="yt-wait">${esc(e.message)}</div>${ytOffer()}`;
+  }
+}
+
+function renderYoutube(hits) {
+  const box = $('#ytBox');
+  if (!hits.length) { box.innerHTML = '<div class="yt-wait">Nothing suitable on YouTube either. Try other words.</div>'; return; }
+  const pending = pendingAdds();
+  const rows = hits.map(h => {
+    let action;
+    if (h.songId && h.playable) action = reserveButtons({ id: h.songId, playable: true });
+    else if (h.songId && h.failed) action = '<button class="btn small" disabled>UNAVAILABLE</button>';
+    else if (h.songId) action = `<button class="btn small" disabled>${pending[h.songId] ? 'DOWNLOADING…' : 'BEING ADDED…'}</button>`;
+    else action = `<button class="btn small primary" data-action="yt-add" data-video="${esc(h.videoId)}">ADD + RESERVE</button>`;
+    const meta = [h.channel, dur(h.durationSeconds), h.views != null ? `${compact(h.views)} views` : null].filter(Boolean).map(esc).join(' · ');
+    return `<tr><td class="thumb"><img src="${esc(h.thumbnail)}" alt="" loading="lazy" width="120" height="68"></td>`
+      + `<td><div class="songtitle">${esc(h.title)}</div><div class="meta">${meta}</div></td><td class="actions">${action}</td></tr>`;
+  }).join('');
+  box.innerHTML = '<div class="yt-head">FROM YOUTUBE</div>'
+    + '<div class="yt-note">Adding downloads the video first (usually under a minute); it joins the queue under your name when it\'s ready.</div>'
+    + `<table class="table yt"><tbody>${rows}</tbody></table>`;
+}
+
+/** Adds a video (search hit or pasted link) and reserves it now, or as soon as it has downloaded. */
+async function addFromYoutube(videoId, button) {
+  const name = getName();
+  if (!name) { showUser(); return; }
+  if (button) { button.disabled = true; button.textContent = 'ADDING…'; }
+  try {
+    const r = await api('/api/youtube/add', { method: 'POST', body: { videoId, nickname: name } });
+    const hit = state.yt && state.yt.hits.find(h => h.videoId === videoId);
+    if (hit) Object.assign(hit, { songId: r.songId, playable: r.playable, failed: false });
+    if (r.playable) {
+      await reserve(r.songId, false);
+      if (button) button.textContent = 'RESERVED';
+      return;
+    }
+    const pending = pendingAdds();
+    pending[r.songId] = { name, at: Date.now() };
+    savePending(pending);
+    if (button) button.textContent = 'DOWNLOADING…';
+    toast(r.added ? 'Added! It joins the queue as soon as it has downloaded.' : 'Already downloading; it joins the queue when ready.');
+  } catch (e) {
+    if (button) { button.disabled = false; button.textContent = 'ADD + RESERVE'; }
+    throw e;
+  }
+}
+
+/** A song finished downloading (or failed): reserve it if this phone was waiting for it. */
+async function onSongMedia(d) {
+  const pending = pendingAdds();
+  const p = pending[d.songId];
+  if (!p) return;
+  delete pending[d.songId];
+  savePending(pending);
+  if (d.ready) {
+    const r = await api('/api/queue', { method: 'POST', body: { songId: d.songId, nickname: p.name, next: false } });
+    toast(`✓ Downloaded and reserved for ${p.name}: ${titleLines(r.song).first}`);
+    await loadQueue();
+  } else {
+    toast('Sorry, that video could not be downloaded. Try another version.', true);
+  }
+  const hit = state.yt && state.yt.hits.find(h => h.songId === d.songId);
+  if (hit) Object.assign(hit, { playable: !!d.ready, failed: !d.ready });
+  if (state.yt && $('#ytBox') && $('#search').value.trim() === state.yt.q) renderYoutube(state.yt.hits);
+}
+
+/** After a reconnect: anything that finished while this page was closed or asleep. */
+async function checkPending() {
+  for (const id of Object.keys(pendingAdds())) {
+    try {
+      const song = await api(`/api/songs/${id}`);
+      if (song.playable) await onSongMedia({ songId: +id, ready: true });
+    } catch {
+      const pending = pendingAdds();   // deleted by the host
+      delete pending[id];
+      savePending(pending);
+    }
+  }
 }
 
 function renderQueue() {
@@ -271,6 +388,8 @@ async function reserve(id, next) {
 const actions = {
   'reserve': el => reserve(+el.dataset.id, false),
   'reserve-next': el => reserve(+el.dataset.id, true),
+  'yt-search': () => searchYoutube(),
+  'yt-add': el => addFromYoutube(el.dataset.video, el),
   'artist': el => { state.artistId = +el.dataset.id; setView('artist'); },
   'facet': el => {
     const f = { type: el.dataset.type, value: el.dataset.value };
@@ -357,6 +476,12 @@ $('#userBtn').addEventListener('click', showUser);
 $('#searchForm').addEventListener('submit', e => {
   e.preventDefault();
   $('#search').blur();
+  const q = $('#search').value.trim();
+  if (YT_LINK.test(q) && state.me.canAddYoutube) {   // a pasted YouTube link: add that video
+    $('#search').value = '';
+    addFromYoutube(q).catch(fail);
+    return;
+  }
   if (state.view === 'queue' || state.view === 'artist') setView('all');
   else loadSongs().catch(fail);
 });
@@ -377,7 +502,13 @@ function setConn(ok) {
 }
 function connect() {
   const es = new EventSource('/api/events');
-  es.addEventListener('hello', () => { setConn(true); refreshAll(); });
+  es.addEventListener('hello', () => { setConn(true); refreshAll(); checkPending().catch(() => { }); });
+  es.addEventListener('song-media', e => {
+    setConn(true);
+    let m = null;
+    try { m = JSON.parse(e.data); } catch { return; }
+    onSongMedia(m.data ?? m).catch(fail);
+  });
   es.addEventListener('ping', () => setConn(true));
   for (const t of ['queue-added', 'queue-removed', 'queue-reordered']) es.addEventListener(t, () => { setConn(true); scheduleRefresh(false); });
   es.addEventListener('current-changed', () => { setConn(true); scheduleRefresh(true); }); // play counts change

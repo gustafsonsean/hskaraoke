@@ -60,7 +60,8 @@ public sealed class SongCatalog(KaraokeDbContext db, SearchIndex search)
     {
         ArgumentNullException.ThrowIfNull(query);
         var limit = Math.Clamp(query.Limit, 1, MaxLimit);
-        var songs = db.Songs.AsNoTracking().Where(s => s.IsEnabled);
+        // Failed or missing downloads would only show as "not ready" forever, so guests don't see them.
+        var songs = db.Songs.AsNoTracking().Where(s => s.IsEnabled && s.MediaStatus != MediaStatus.Failed && s.MediaStatus != MediaStatus.Missing);
 
         IReadOnlyList<int>? ranked = null;
         if (!string.IsNullOrWhiteSpace(query.Text))
@@ -111,7 +112,7 @@ public sealed class SongCatalog(KaraokeDbContext db, SearchIndex search)
 
     public async Task<CatalogFacets> FacetsAsync(CancellationToken ct = default)
     {
-        var enabled = db.Songs.AsNoTracking().Where(s => s.IsEnabled);
+        var enabled = db.Songs.AsNoTracking().Where(s => s.IsEnabled && s.MediaStatus != MediaStatus.Failed && s.MediaStatus != MediaStatus.Missing);
         var genres = await enabled.Where(s => s.Genre != null).GroupBy(s => s.Genre!)
             .Select(g => new Facet(g.Key, g.Count())).ToListAsync(ct);
         var languages = await enabled.Where(s => s.Language != null).GroupBy(s => s.Language!)

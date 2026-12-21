@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using HSKaraoke.Core.Configuration;
 using HSKaraoke.Core.Data;
 using HSKaraoke.Core.Domain;
 using HSKaraoke.Core.Import;
@@ -55,10 +56,83 @@ public sealed record SongEdit(
 
 public sealed record ProviderRow(int Id, string Name, string? YoutubeChannelId, string? TitlePattern, string? DefaultLanguage, int Songs);
 
+/// <summary>Live-update events about the library that guests receive too.</summary>
+public static class LibraryEvents
+{
+    /// <summary>A song finished the media pipeline: <c>{ songId, ready }</c> (ready false = download failed).</summary>
+    public const string SongMedia = "song-media";
+}
+
+public enum SongDeleteResult
+{
+    Deleted,
+    NotFound,
+    /// <summary>It is on the TV right now.</summary>
+    Playing,
+    /// <summary>The pipeline is working on it; deleting now would leave its file behind.</summary>
+    Busy,
+}
+
 /// <summary>Admin-side reads and edits of the library.</summary>
-public sealed partial class LibraryEditor(KaraokeDbContext db, SearchIndex search, IKaraokeEvents events)
+public sealed partial class LibraryEditor(KaraokeDbContext db, SearchIndex search, IKaraokeEvents events, KaraokePaths paths)
 {
     public const int MaxLimit = 2000;
+
+    /// <summary>
+    /// Removes a song for good: its queue entries, play history, view history, search entry, downloaded file
+    /// and info JSON. Artists left without songs are removed too. Refused while it plays or downloads.
+    /// </summary>
+    public async Task<SongDeleteResult> DeleteAsync(int id, CancellationToken ct = default)
+    {
+        var song = await db.Songs.SingleOrDefaultAsync(s => s.Id == id, ct);
+        if (song is null) return SongDeleteResult.NotFound;
+        if (song.MediaStatus is MediaStatus.Downloading or MediaStatus.Normalizing) return SongDeleteResult.Busy;
+        if (await db.QueueEntries.AnyAsync(q => q.SongId == id && q.Status == QueueStatus.Playing, ct)) return SongDeleteResult.Playing;
+
+        var queued = await db.QueueEntries.AnyAsync(q => q.SongId == id && q.Status == QueueStatus.Queued, ct);
+        db.Songs.Remove(song);   // queue entries, history, snapshots, stats and artist links cascade
+        await db.SaveChangesAsync(ct);
+        await search.ReindexSongAsync(id, ct);   // the song is gone, so this removes its search row
+        await db.Artists.Where(a => !a.Songs.Any()).ExecuteDeleteAsync(ct);
+        DeleteFiles(song);
+
+        events.Publish(AdminEvents.LibraryChanged, new { songId = id, deleted = true });
+        if (queued) events.Publish(QueueEvents.Removed, new { songId = id, reason = "deleted" });
+        return SongDeleteResult.Deleted;
+    }
+
+    /// <summary>Deletes every song whose download failed. Returns how many were removed.</summary>
+    public async Task<int> DeleteFailedAsync(CancellationToken ct = default)
+    {
+        var ids = await db.Songs.AsNoTracking().Where(s => s.MediaStatus == MediaStatus.Failed).Select(s => s.Id).ToListAsync(ct);
+        var removed = 0;
+        foreach (var id in ids)
+        {
+            db.ChangeTracker.Clear();
+            if (await DeleteAsync(id, ct) == SongDeleteResult.Deleted) removed++;
+        }
+        return removed;
+    }
+
+    /// <summary>Best effort: a file that can't be deleted now is only wasted space.</summary>
+    private void DeleteFiles(Song song)
+    {
+        var root = Path.GetFullPath(paths.Media);
+        var candidates = new List<string>();
+        if (song.MediaPath is { } media)
+        {
+            var full = Path.GetFullPath(Path.Combine(root, media));
+            if (full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) candidates.Add(full);
+        }
+        if (song.YoutubeVideoId is { } vid && YoutubeUrls.IsVideoId(vid))
+            candidates.Add(Path.Combine(paths.DataDir, "import", "info", vid + ".info.json"));
+        foreach (var file in candidates)
+        {
+            try { File.Delete(file); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
 
     public async Task<IReadOnlyList<AdminSongRow>> ListAsync(AdminSongQuery query, CancellationToken ct = default)
     {

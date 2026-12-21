@@ -58,9 +58,10 @@ dotnet run --project src\HSKaraoke.Server
 ## Guests, host and player
 
 - **Guests** open `http://<pc-name>:8080` on their phones. They pick a nickname (stored in the browser), browse, search, reserve, and reserve next (the setting `guests.can_reserve_next`, on by default). A random per-browser token lets them remove or skip only their own songs.
+- **Songs not in the library:** when a search finds nothing, the guest page searches YouTube for the words plus "karaoke" (typos are fine: "Wicked Defying gravbitty" finds the Sing King version) and lists up to 12 videos with thumbnails. **SEARCH YOUTUBE** under any search does the same, and pasting a YouTube video link into the search box adds that video. **ADD + RESERVE** adds the video to the library (it shows in the admin's import history as "Added from a phone by <nickname>"), the server downloads it, and the phone reserves it under the guest's name as soon as it is ready. Private, live and over-15-minute videos are left out. Limits: 10 searches and 6 adds a minute per phone, two YouTube searches at a time. The host can turn this off (Settings → "Guests may search YouTube…", setting `guests.can_add_youtube`, on by default). Songs whose download failed are hidden from guests.
 - **Host:** the first time, set the host password from a browser **on the karaoke PC itself** (👤 → Set host password). Then log in from any phone to reorder, remove and skip anything. The password is stored as a PBKDF2 hash; the login cookie lasts 30 days, and login attempts are limited to 5 a minute.
 - **Player:** `/api/player/*` accepts only requests from the same PC (or a logged-in host). `POST /api/player/next` returns the next entry with the absolute media path; `POST /api/player/{id}/finish` with `{"completed":true}` records a play. Only a natural end counts as a play.
-- **Live updates:** `GET /api/events` is a Server-Sent Events stream (`hello`, `queue-added`, `queue-removed`, `queue-reordered`, `current-changed`, `ping` every 20 s). Clients reload state on any event. Each client has its own small buffer, so a sleeping phone can't hold anyone up.
+- **Live updates:** `GET /api/events` is a Server-Sent Events stream (`hello`, `queue-added`, `queue-removed`, `queue-reordered`, `current-changed`, `hot-changed`, `song-media` when a download finishes or fails, `ping` every 20 s). Clients reload state on any event. Each client has its own small buffer, so a sleeping phone can't hold anyone up.
 
 ## TV player
 
@@ -160,14 +161,16 @@ Open `http://<pc-name>:8080/admin` (or 👤 → ADMIN on the guest page) and log
 
 - **Dashboard:** what's playing (skip), the queue (reorder, play next, remove), and the download pipeline with live progress.
 - **Imports:** paste a YouTube playlist, video or channel link and press LIST VIDEOS. The server lists the videos with yt-dlp (nothing is downloaded yet) and parses each title with the provider's pattern. In the review grid you can fix titles, romanization, language, genre and artists (`Native / Latin`, one per line, `ft.` for featured), or skip rows. Rows flagged with an orange reason need a look. Videos already in the library show "In library", so pasting the same playlist again only picks up new videos. **COMMIT** adds the songs and starts downloading them, two at a time. Edited rows are saved as *Verified*.
-- **Library:** every song, including hidden and not-yet-downloaded ones. Filter by media/metadata status, edit metadata and artists, hide a song from guests, or re-download it (↻). Failed downloads show yt-dlp's error.
+- **Library:** every song, including hidden and not-yet-downloaded ones. Filter by media/metadata status, edit metadata and artists, hide a song from guests, re-download it (↻), or delete it (✕: removes the song, its queue entries, play history and downloaded file, after asking; refused while it plays or downloads). Failed downloads show yt-dlp's error, and **REMOVE ALL FAILED** (library and dashboard) deletes them in one go. A deleted video can be imported or added again.
 - **Settings:** the server and Home Assistant settings above, the YouTube API key and popularity settings (below), and the admin password.
 
 Downloads go to `{media}/youtube/{id}.mp4` (720p, H.264 + AAC when YouTube offers it, otherwise whatever mpv can play; nothing is transcoded), with yt-dlp's info JSON in `{data}/import/info/`. Each file is checked with ffprobe (must have video and audio) and its loudness is measured (EBU R128, stored for playback normalization). Downloads interrupted by a restart start again automatically.
 
 The server finds the tools in `tools\` next to the executable (`yt-dlp\yt-dlp.exe`, `deno\deno.exe`, `ffmpegfmpeg.exe` + `ffprobe.exe`), else on `PATH`. Override with `HSKaraoke:Tools:Dir` or the per-tool `HSKaraoke:Tools:YtDlp` / `Deno` / `Ffmpeg` / `Ffprobe` settings. Development uses the repo's `tools\` folder. yt-dlp needs Deno to download from YouTube.
 
-Admin live updates use `GET /api/admin/events` (everything on `/api/events` plus `import-changed`, `library-changed` and `pipeline-progress`); guests never receive import or download events.
+Admin live updates use `GET /api/admin/events` (everything on `/api/events` plus `import-changed`, `library-changed` and `pipeline-progress`); guests never receive import or download progress, only `song-media` when a song is ready or failed.
+
+**"Sign in to confirm you're not a bot"** in a failed download means YouTube is refusing downloads from that network or IP address (common on office and some ISP networks). Listing and searching usually still work. Try again later, or from another network.
 
 ## HOT chart (popularity)
 

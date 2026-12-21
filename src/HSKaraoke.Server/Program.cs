@@ -59,6 +59,8 @@ builder.Services.AddSingleton(MediaToolPaths.Resolve(toolOptions, builder.Enviro
 builder.Services.AddSingleton<ExternalMediaTools>();
 builder.Services.AddSingleton<IMediaTools>(sp => sp.GetRequiredService<ExternalMediaTools>());
 builder.Services.AddSingleton<IYoutubeLister>(sp => sp.GetRequiredService<ExternalMediaTools>());
+builder.Services.AddSingleton<IYoutubeSearch>(sp => sp.GetRequiredService<ExternalMediaTools>());
+builder.Services.AddGuestYoutube();
 builder.Services.AddSingleton<ImportWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ImportWorker>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MediaPipeline>());
@@ -138,6 +140,7 @@ app.MapKaraokeApi();
 app.MapSettingsApi();
 app.MapAdminApi();
 app.MapPopularityApi();
+app.MapYoutubeApi();
 
 await app.RunAsync();
 

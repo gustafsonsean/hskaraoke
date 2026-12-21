@@ -149,7 +149,7 @@ function renderPipeline() {
       <span><b>${c('ready')}</b>ready</span><span><b>${c('pending')}</b>waiting</span>
       <span><b>${c('downloading') + c('normalizing')}</b>in progress</span>
       <span><b>${c('failed')}</b>failed</span><span><b>${c('missing')}</b>missing</span>
-      ${c('failed') ? '<a class="link" data-action="show-failed">show failed</a>' : ''}
+      ${c('failed') ? `<a class="link" data-action="show-failed">show failed</a> <button class="btn small danger" data-action="delete-failed" data-count="${c('failed')}">REMOVE ${c('failed')} FAILED</button>` : ''}
     </div>` + (active.length ? `<table class="table"><tbody>${active.map(a => `<tr>
       <td><div class="songtitle">${esc(a.title || '#' + a.songId)}</div>
         ${a.percent != null ? `<div class="bar"><span data-pct="${a.percent}"></span></div>` : ''}</td>
@@ -326,7 +326,9 @@ async function loadLibrary() {
   const [songs, providers] = await Promise.all([api('/api/admin/songs?' + q), api('/api/admin/providers')]);
   state.songs = songs;
   state.providers = providers;
-  $('#libraryHint').textContent = `${songs.length} song(s)`;
+  const failed = songs.filter(s => s.mediaStatus === 'failed').length;
+  $('#libraryHint').innerHTML = `${songs.length} song(s)`
+    + (failed ? ` <button class="btn small danger" data-action="delete-failed" data-count="${failed}">REMOVE ALL FAILED</button>` : '');
   $('#library').innerHTML = songs.length ? `<table class="table"><thead><tr><th></th><th>Song</th><th>Artists</th><th>Provider · Lang</th><th>Status</th><th></th></tr></thead><tbody>${
     songs.map(s => `<tr class="${s.isEnabled ? '' : 'skip'}">
       <td>${s.thumbnailUrl ? `<img class="thumb" loading="lazy" alt="" src="${esc(s.thumbnailUrl)}">` : ''}</td>
@@ -337,7 +339,8 @@ async function loadLibrary() {
       <td>${tag(label(s.mediaStatus), s.mediaStatus)} ${s.metadataStatus !== 'auto' ? tag(label(s.metadataStatus), s.metadataStatus) : ''}
         ${s.isEnabled ? '' : tag('HIDDEN', 'disabled')}${s.mediaError ? `<div class="err">${esc(s.mediaError)}</div>` : ''}</td>
       <td class="actions"><button class="btn small primary" data-action="edit-song" data-id="${s.id}">EDIT</button>
-        ${s.youtubeVideoId ? `<button class="btn small" data-action="redownload" data-id="${s.id}" ${['pending', 'downloading', 'normalizing'].includes(s.mediaStatus) ? 'disabled' : ''}>↻</button>` : ''}</td>
+        ${s.youtubeVideoId ? `<button class="btn small" data-action="redownload" data-id="${s.id}" title="Download again" ${['pending', 'downloading', 'normalizing'].includes(s.mediaStatus) ? 'disabled' : ''}>↻</button>` : ''}
+        <button class="btn small danger" data-action="delete-song" data-id="${s.id}" title="Delete" ${['downloading', 'normalizing'].includes(s.mediaStatus) ? 'disabled' : ''}>✕</button></td>
     </tr>`).join('')}</tbody></table>` : '<div class="empty">No songs match.</div>';
 }
 
@@ -391,6 +394,7 @@ async function loadSettings() {
   $('#setWebhook').value = s['home_assistant.webhook_url'] || '';
   $('#setIdle').value = s['home_assistant.idle_seconds'];
   $('#setReserveNext').checked = !!s['guests.can_reserve_next'];
+  $('#setAddYoutube').checked = !!s['guests.can_add_youtube'];
   $('#setApiKey').value = '';
   $('#setApiKeyRemove').checked = false;
   $('#apiKeyState').textContent = s['youtube.api_key_configured'] ? '(a key is saved)' : '(none: view counts come from yt-dlp)';
@@ -409,6 +413,7 @@ $('#settingsForm').addEventListener('submit', async e => {
         'home_assistant.webhook_url': $('#setWebhook').value.trim() || null,
         'home_assistant.idle_seconds': $('#setIdle').value === '' ? null : +$('#setIdle').value,
         'guests.can_reserve_next': $('#setReserveNext').checked,
+        'guests.can_add_youtube': $('#setAddYoutube').checked,
         'popularity.snapshot_interval_hours': $('#setInterval').value === '' ? null : +$('#setInterval').value,
         'popularity.weight_growth': $('#setWGrowth').value === '' ? null : +$('#setWGrowth').value,
         'popularity.weight_rising': $('#setWRising').value === '' ? null : +$('#setWRising').value,
@@ -451,6 +456,21 @@ document.addEventListener('click', async e => {
         case 'edit-song': openSong(+id); break;
         case 'redownload': await api(`/api/admin/songs/${id}/redownload`, { method: 'POST' }); toast('Queued for download.'); await loadLibrary(); break;
         case 'show-failed': $('#libraryMedia').value = 'failed'; setView('library'); break;
+        case 'delete-song': {
+          const s = state.songs.find(x => x.id === +id);
+          if (!confirm(`Delete "${s ? s.titleNative : 'this song'}" for good?\n\nIts downloaded video, play history and any queue entries are removed. This can't be undone.`)) break;
+          await api(`/api/admin/songs/${id}`, { method: 'DELETE' });
+          toast('Song deleted.');
+          await loadLibrary();
+          break;
+        }
+        case 'delete-failed': {
+          if (!confirm(`Delete all ${b.dataset.count} song(s) whose download failed?\n\nThis can't be undone. They can be imported again later.`)) break;
+          const r = await api('/api/admin/songs/delete-failed', { method: 'POST' });
+          toast(`${r.deleted} failed song(s) deleted.`);
+          if (state.view === 'library') await loadLibrary(); else await loadDashboard();
+          break;
+        }
       }
     } catch (err) { fail(err); }
   }

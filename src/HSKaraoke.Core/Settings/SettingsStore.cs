@@ -27,6 +27,9 @@ public static class SettingKeys
     public const string LastSnapshotRun = "popularity.last_run";
     public const string GuestsCanReserveNext = "guests.can_reserve_next";
 
+    /// <summary>Guests may search YouTube and add videos that aren't in the library yet.</summary>
+    public const string GuestsCanAddYoutube = "guests.can_add_youtube";
+
     /// <summary>PBKDF2 hash of the admin password (never the password itself).</summary>
     public const string AdminPasswordHash = "admin.password_hash";
 }

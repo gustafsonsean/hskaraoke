@@ -87,3 +87,14 @@ a.btn{text-decoration:none;display:inline-block}
   .actions .btn{padding:7px}
   .songtitle{font-size:14px}
 }
+/* YouTube results (songs not in the library yet) */
+.ytbox{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+.yt-offer{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;color:var(--muted);padding:10px}
+.yt-wait{text-align:center;color:var(--muted);padding:24px 12px}
+.yt-head{font-weight:900;color:var(--gold);letter-spacing:.6px;margin:4px 0}
+.yt-note{color:var(--muted);font-size:12px;margin-bottom:8px}
+.table.yt td.thumb{width:132px;padding-right:4px}
+.table.yt img{display:block;width:120px;height:68px;object-fit:cover;border-radius:4px;background:#111a2d}
+@media (max-width:760px){.table.yt td.actions{display:table-cell}}
+@media (max-width:600px){.table.yt tr{display:grid;grid-template-columns:88px 1fr}.table.yt td{border-bottom:0}.table.yt td.thumb{width:auto}.table.yt img{width:80px;height:45px}.table.yt td.actions{display:block;grid-column:1/-1;padding-top:0;border-bottom:1px solid #202c47}}
+.empty.short{padding:22px 12px}

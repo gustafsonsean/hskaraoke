@@ -68,6 +68,19 @@ internal static class AdminApi
             return Results.Accepted();
         });
 
+        // Deletes for good: the song, its queue entries and history, and its downloaded file.
+        admin.MapDelete("/songs/{id:int}", async (int id, LibraryEditor library, CancellationToken ct) =>
+            await library.DeleteAsync(id, ct) switch
+            {
+                SongDeleteResult.Deleted => Results.NoContent(),
+                SongDeleteResult.NotFound => Results.NotFound(),
+                SongDeleteResult.Playing => Results.Problem("That song is playing right now. Skip it first.", statusCode: StatusCodes.Status409Conflict),
+                _ => Results.Problem("That song is downloading right now. Try again when it's done.", statusCode: StatusCodes.Status409Conflict),
+            });
+
+        admin.MapPost("/songs/delete-failed", async (LibraryEditor library, CancellationToken ct) =>
+            new { deleted = await library.DeleteFailedAsync(ct) });
+
         admin.MapGet("/providers", (LibraryEditor library, CancellationToken ct) => library.ProvidersAsync(ct));
 
         // ---- Pipeline ------------------------------------------------------------------------------

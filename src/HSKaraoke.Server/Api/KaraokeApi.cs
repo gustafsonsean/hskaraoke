@@ -20,6 +20,7 @@ internal static class KaraokeApi
             isLocal = AdminAuth.IsLocal(http),
             adminConfigured = await AdminAuth.IsConfiguredAsync(settings, ct),
             canReserveNext = AdminAuth.IsAdmin(http) || await settings.GetAsync(SettingKeys.GuestsCanReserveNext, true, ct),
+            canAddYoutube = AdminAuth.IsAdmin(http) || await settings.GetAsync(SettingKeys.GuestsCanAddYoutube, true, ct),
         });
 
         // ---- Library -------------------------------------------------------------------------
