@@ -37,6 +37,7 @@ public sealed class AdminApiTests : IAsyncDisposable
                 s.RemoveAll<IMediaTools>();
                 s.AddSingleton<IYoutubeLister>(new FakeLister(Playlist));
                 s.AddSingleton<IMediaTools, FakeTools>();
+                s.UseFakeVideoStats();
             }));
 
     public async ValueTask DisposeAsync()

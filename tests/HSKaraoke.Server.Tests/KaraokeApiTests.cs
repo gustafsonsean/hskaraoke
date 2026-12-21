@@ -25,7 +25,7 @@ public sealed class KaraokeApiTests : IAsyncLifetime
     {
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
             .UseSetting("HSKaraoke:DataDir", _dataDir)
-            .ConfigureServices(s => s.AddSingleton<IStartupFilter, TestRemoteAddress>()));
+            .ConfigureServices(s => s.AddSingleton<IStartupFilter, TestRemoteAddress>().UseFakeVideoStats()));
         _ = _factory.Server; // start + migrate
 
         using var scope = _factory.Services.CreateScope();

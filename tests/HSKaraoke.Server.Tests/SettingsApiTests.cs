@@ -19,7 +19,7 @@ public sealed class SettingsApiTests : IAsyncDisposable
     public SettingsApiTests() =>
         _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
             .UseSetting("HSKaraoke:DataDir", _dataDir)
-            .ConfigureServices(s => s.AddSingleton<IStartupFilter, LocalOnly>()));
+            .ConfigureServices(s => s.AddSingleton<IStartupFilter, LocalOnly>().UseFakeVideoStats()));
 
     public async ValueTask DisposeAsync()
     {

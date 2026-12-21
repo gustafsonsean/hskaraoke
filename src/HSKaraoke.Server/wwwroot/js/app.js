@@ -5,6 +5,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 
 const VIEWS = {
+  hot: ['HOT', ''],
   popular: ['POPULAR', 'Ranked by plays here'],
   browse: ['BROWSE', 'Pick a language, provider or genre'],
   all: ['ALL SONGS', ''],
@@ -13,7 +14,7 @@ const VIEWS = {
 };
 
 const state = {
-  view: 'popular', prevView: 'popular',
+  view: 'hot', prevView: 'hot', hot: null,
   facet: null,            // { type: 'language'|'provider'|'genre', value }
   artistId: null,
   songs: [], queue: [], facets: null,
@@ -101,8 +102,12 @@ async function loadSongs() {
     state.songs = page.songs;
     return renderSongs();
   }
-  const p = new URLSearchParams();
   const q = $('#search').value.trim();
+  if (state.view === 'hot' && !q) {
+    state.hot = await api('/api/hot?limit=100');
+    return renderHot();
+  }
+  const p = new URLSearchParams();
   if (q) p.set('q', q);
   if (state.view === 'popular') p.set('sort', q ? 'default' : 'popular');
   if (state.view === 'all') p.set('sort', $('#sort').value);
@@ -134,15 +139,57 @@ async function refreshAll() {
 }
 
 // ---- Rendering ---------------------------------------------------------------------------------
+function reserveButtons(s) {
+  return s.playable
+    ? `<button class="btn small primary" data-action="reserve" data-id="${s.id}">RESERVE</button>`
+      + (state.me.canReserveNext ? ` <button class="btn small next" data-action="reserve-next" data-id="${s.id}">NEXT</button>` : '')
+    : '<button class="btn small" disabled>NOT READY</button>';
+}
+
+const compact = n => Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+
+/** 7-day sparkline of daily view gains as inline SVG (attributes only: the CSP forbids style attributes). */
+function sparkline(daily) {
+  const pts = daily.map((v, i) => [i, v]).filter(p => p[1] != null);
+  if (pts.length < 2) return '';
+  const max = Math.max(...pts.map(p => p[1]), 1);
+  const xy = pts.map(([i, v]) => `${(i * 14).toFixed(1)},${(20 - (v / max) * 18).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="-2 0 88 22" width="88" height="22" aria-hidden="true"><polyline points="${xy}" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+
+function movement(e) {
+  if (e.prevRank == null) return '<div class="move"><span class="new">NEW</span></div>';
+  const d = e.prevRank - e.rank;
+  if (d > 0) return `<div class="move up">▲${d}</div>`;
+  if (d < 0) return `<div class="move down">▼${-d}</div>`;
+  return '<div class="move same">=</div>';
+}
+
+function renderHot() {
+  const c = state.hot;
+  const hint = c.mode === 'views'
+    ? 'Ranked by total YouTube views until growth data builds up'
+    : c.historyHours < 168
+      ? `YouTube growth (estimated from ${c.historyHours < 48 ? Math.round(c.historyHours) + ' hours' : Math.round(c.historyHours / 24) + ' days'} of data) + plays here`
+      : 'YouTube views gained this week + plays here';
+  $('#hint').textContent = hint;
+  const rows = c.entries.map(e => {
+    const trend = c.mode === 'views' || e.delta7d == null
+      ? (e.views != null ? `${compact(e.views)} views` : '')
+      : `${sparkline(e.daily)}<div class="gain">+${compact(e.delta7d)} this week</div>`;
+    return `<tr><td class="rank ${e.rank <= 3 ? 'podium' : ''}">${e.rank}${movement(e)}</td><td>${songCell(e.song)}</td>`
+      + `<td class="plays trend">${trend}</td><td class="actions">${reserveButtons(e.song)}</td></tr>`;
+  }).join('');
+  $('#main').innerHTML = rows
+    ? `<table class="table"><thead><tr><th>#</th><th>Song</th><th class="num">Trend</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<div class="empty">No chart yet. It fills in after the first view-count snapshot.</div>';
+}
+
 function renderSongs() {
   const ranked = state.view === 'popular' && !$('#search').value.trim();
-  const canNext = state.me.canReserveNext;
   const rows = state.songs.map((s, i) => {
-    const actions = s.playable
-      ? `<button class="btn small primary" data-action="reserve" data-id="${s.id}">RESERVE</button>`
-        + (canNext ? ` <button class="btn small next" data-action="reserve-next" data-id="${s.id}">NEXT</button>` : '')
-      : '<button class="btn small" disabled>NOT READY</button>';
-    return `<tr><td class="rank ${ranked && i < 3 ? 'top' : ''}">${i + 1}</td><td>${songCell(s)}</td>`
+    const actions = reserveButtons(s);
+    return `<tr><td class="rank ${ranked && i < 3 ? 'podium' : ''}">${i + 1}</td><td>${songCell(s)}</td>`
       + `<td class="plays">${s.plays.toLocaleString()} ${s.plays === 1 ? "play" : "plays"}</td><td class="actions">${actions}</td></tr>`;
   }).join('');
   $('#main').innerHTML = rows
@@ -334,6 +381,7 @@ function connect() {
   es.addEventListener('ping', () => setConn(true));
   for (const t of ['queue-added', 'queue-removed', 'queue-reordered']) es.addEventListener(t, () => { setConn(true); scheduleRefresh(false); });
   es.addEventListener('current-changed', () => { setConn(true); scheduleRefresh(true); }); // play counts change
+  es.addEventListener('hot-changed', () => { setConn(true); if (state.view === 'hot') scheduleRefresh(true); });
   es.onerror = () => setConn(false);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshAll(); });
@@ -341,7 +389,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ---- Start ---------------------------------------------------------------------------------------------
 setName(getName());
 loadMe().catch(() => { }).finally(() => {
-  setView('popular');
+  setView('hot');
   if (!getName()) showUser();
 });
 loadQueue().catch(fail);

@@ -13,16 +13,18 @@ Rebuild of HS Karaoke as a .NET 10 appliance: an ASP.NET Core server (phone UI, 
 | 3. Server core | ✅ Queue + player API, live updates (Server-Sent Events), guest phone UI, host login, Windows service / systemd install scripts. Not yet installed as a service on the karaoke PC |
 | 4. Player | ✅ Avalonia + libmpv full-screen player: idle/QR screen, "next up" card, up-next banner, toasts, Home Assistant webhook, sleep blocking, outage-safe playback. **4-hour soak on the karaoke PC still to run** (`dev\soak.ps1`) |
 | 5. Import + admin | ✅ Admin page at `/admin`: YouTube playlist/video/channel import with a review grid, background download pipeline (yt-dlp → probe → EBU R128 loudness), library editing, dashboard, settings. YouTube Data API listing and spectrum files are deferred (Phases 6 and 8) |
-| 6. Popularity | Next |
+| 6. Popularity | ✅ View-count snapshots every 6 h (YouTube Data API with a key, yt-dlp without), hotness score + daily rank movement, HOT tab with sparklines, admin status + "Snapshot now" |
+| 9. Packaging & kiosk | Next (7–8, audio and visualizer, wait for the hardware) |
 
 ## Layout
 
 ```
 HSKaraoke.slnx
 src/HSKaraoke.Core      Domain model, EF Core DbContext + migrations, search, song catalog, queue rules, title parser,
-                        imports (Import/), media pipeline steps and tool wrappers (Media/), library editing
+                        imports (Import/), media pipeline steps and tool wrappers (Media/), library editing,
+                        view-count snapshots and hotness ranking (Popularity/)
 src/HSKaraoke.Server    ASP.NET Core host (port 8080): REST API, live events, host login, background import +
-                        download workers, guest UI (wwwroot) and admin UI (wwwroot/admin)
+                        download + view-count workers, guest UI (wwwroot) and admin UI (wwwroot/admin)
 src/HSKaraoke.Player    Native TV player: Avalonia window + libmpv video, overlays, Home Assistant lights
 dev/HSKaraoke.DevSeed   Loads yt-dlp downloads (*.info.json + mp4) into a database
 dev/*.ps1               soak.ps1 (keeps the queue fed, summarises the player log), fake-home-assistant.ps1
@@ -129,13 +131,26 @@ Open `http://<pc-name>:8080/admin` (or 👤 → ADMIN on the guest page) and log
 - **Dashboard:** what's playing (skip), the queue (reorder, play next, remove), and the download pipeline with live progress.
 - **Imports:** paste a YouTube playlist, video or channel link and press LIST VIDEOS. The server lists the videos with yt-dlp (nothing is downloaded yet) and parses each title with the provider's pattern. In the review grid you can fix titles, romanization, language, genre and artists (`Native / Latin`, one per line, `ft.` for featured), or skip rows. Rows flagged with an orange reason need a look. Videos already in the library show "In library", so pasting the same playlist again only picks up new videos. **COMMIT** adds the songs and starts downloading them, two at a time. Edited rows are saved as *Verified*.
 - **Library:** every song, including hidden and not-yet-downloaded ones. Filter by media/metadata status, edit metadata and artists, hide a song from guests, or re-download it (↻). Failed downloads show yt-dlp's error.
-- **Settings:** the four server settings above and the admin password.
+- **Settings:** the server and Home Assistant settings above, the YouTube API key and popularity settings (below), and the admin password.
 
 Downloads go to `{media}/youtube/{id}.mp4` (720p, H.264 + AAC when YouTube offers it, otherwise whatever mpv can play; nothing is transcoded), with yt-dlp's info JSON in `{data}/import/info/`. Each file is checked with ffprobe (must have video and audio) and its loudness is measured (EBU R128, stored for playback normalization). Downloads interrupted by a restart start again automatically.
 
 The server finds the tools in `tools\` next to the executable (`yt-dlp\yt-dlp.exe`, `deno\deno.exe`, `ffmpegfmpeg.exe` + `ffprobe.exe`), else on `PATH`. Override with `HSKaraoke:Tools:Dir` or the per-tool `HSKaraoke:Tools:YtDlp` / `Deno` / `Ffmpeg` / `Ffprobe` settings. Development uses the repo's `tools\` folder. yt-dlp needs Deno to download from YouTube.
 
 Admin live updates use `GET /api/admin/events` (everything on `/api/events` plus `import-changed`, `library-changed` and `pipeline-progress`); guests never receive import or download events.
+
+## HOT chart (popularity)
+
+The guest page opens on **HOT 🔥**: songs ranked by how fast they're growing on YouTube, plus what your own guests sing.
+
+- **View counts** are fetched every `popularity.snapshot_interval_hours` (default 6, counted from the last run, so restarts don't add fetches) and on **SNAPSHOT NOW** on the admin Dashboard. The Dashboard shows the last run, its source and any errors.
+  - **With a YouTube Data API key** (admin → Settings): `videos.list?part=statistics`, 50 songs per quota unit, a few seconds for any library size. Create the key in Google Cloud (YouTube Data API v3) and paste it in. It is write-only: the admin page never shows it again. If the API refuses (bad key, quota), that run falls back to yt-dlp and the error is shown.
+  - **Without a key**: yt-dlp reads each video page, about 10 seconds per song (9 songs ≈ 1.5 minutes). Fine for a small library. This is outside YouTube's Terms of Service. *This is general guidance only and should be reviewed by the appropriate department before use.*
+- **Score:** `0.6·z(log(1 + views gained in 7 days)) + 0.2·z(views gained ÷ total views) + 0.2·z(plays + reserves here in 30 days)`. The three weights are in admin → Settings.
+- **Cold start:** with one round of counts the chart ranks by total views. From the second round (at least an hour apart) it ranks by growth, extrapolated to a week and labelled "estimated from N hours/days of data" until 7 days of history exist.
+- **Movement:** ▲/▼ compare with yesterday's ranks (local time); songs without a rank yesterday show NEW. The sparkline shows the views gained on each of the last 7 days.
+- **Retention:** counts older than 30 days are thinned to one per song per day.
+- `GET /api/hot?limit=50` returns the chart; guests get a `hot-changed` event when it is re-ranked (after each fetch, and hourly for local plays).
 
 ## Test data
 

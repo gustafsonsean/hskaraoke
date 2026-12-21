@@ -1,8 +1,10 @@
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
+using HSKaraoke.Core.Popularity;
 using HSKaraoke.Core.Queue;
 using HSKaraoke.Core.Settings;
+using HSKaraoke.Server.Media;
 using HSKaraoke.Server.Security;
 
 namespace HSKaraoke.Server.Api;
@@ -26,7 +28,15 @@ internal static class SettingsApi
         [SettingKeys.HomeAssistantWebhookUrl] = new(HttpUrl, ""),
         [SettingKeys.HomeAssistantIdleSeconds] = new(v => IntIn(v, 0, 3600), 15),
         [SettingKeys.GuestsCanReserveNext] = new(v => v.ValueKind is JsonValueKind.True or JsonValueKind.False ? null : "must be true or false", true),
+        [SettingKeys.YoutubeApiKey] = new(ApiKey, ""),
+        [SettingKeys.SnapshotIntervalHours] = new(v => IntIn(v, 1, 168), PopularityService.DefaultIntervalHours),
+        [SettingKeys.WeightGrowth] = new(Weight, HotWeights.Default.Growth),
+        [SettingKeys.WeightRising] = new(Weight, HotWeights.Default.Rising),
+        [SettingKeys.WeightLocal] = new(Weight, HotWeights.Default.Local),
     };
+
+    /// <summary>Write-only: GET never returns the key, only whether one is set.</summary>
+    public const string ApiKeyConfigured = "youtube.api_key_configured";
 
     public static void MapSettingsApi(this IEndpointRouteBuilder app)
     {
@@ -47,11 +57,13 @@ internal static class SettingsApi
             var result = new Dictionary<string, object?>(StringComparer.Ordinal);
             foreach (var (key, rule) in Editable)
                 result[key] = await settings.GetAsync<JsonElement?>(key, null, ct) ?? (object)rule.Default;
+            result[ApiKeyConfigured] = !string.IsNullOrWhiteSpace(await settings.GetAsync<string?>(SettingKeys.YoutubeApiKey, null, ct));
+            result[SettingKeys.YoutubeApiKey] = "";
             return result;
         });
 
         // Body: { "<key>": value | null, ... }. null resets a setting to its default.
-        admin.MapPut("", async (Dictionary<string, JsonElement> changes, SettingsStore settings, IKaraokeEvents events, CancellationToken ct) =>
+        admin.MapPut("", async (Dictionary<string, JsonElement> changes, SettingsStore settings, IKaraokeEvents events, PopularityWorker popularity, CancellationToken ct) =>
         {
             var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
             foreach (var (key, value) in changes)
@@ -67,7 +79,9 @@ internal static class SettingsApi
                 if (empty) await settings.RemoveAsync(key, ct);
                 else await settings.SetAsync(key, value, ct);
             }
+            // Never echo the API key in the event.
             events.Publish(SettingsChanged, new { keys = changes.Keys });
+            if (changes.Keys.Any(k => k.StartsWith("popularity.", StringComparison.Ordinal) || k == SettingKeys.YoutubeApiKey)) popularity.Wake();
             return Results.NoContent();
         });
     }
@@ -97,6 +111,15 @@ internal static class SettingsApi
             || (Uri.TryCreate(v.GetString(), UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps)))
             ? null
             : "must be an http:// or https:// address";
+
+    private static string? Weight(JsonElement v) =>
+        v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && d >= 0 && d <= 5 ? null : "must be a number from 0 to 5";
+
+    /// <summary>Google API keys are 39 characters of letters, digits, '-' and '_'; allow some slack.</summary>
+    private static string? ApiKey(JsonElement v) =>
+        v.ValueKind == JsonValueKind.String && v.GetString() is { } k && (k.Length == 0 || (k.Length is >= 20 and <= 100 && k.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
+            ? null
+            : "doesn't look like a Google API key";
 
     private static string? IntIn(JsonElement v, int min, int max) =>
         v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n >= min && n <= max ? null : $"must be a whole number from {min} to {max}";

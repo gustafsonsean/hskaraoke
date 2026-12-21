@@ -41,6 +41,8 @@
       <div id="queue"></div>
       <div class="section-head"><h2>Downloads</h2><span class="hint" id="pipelineHint"></span></div>
       <div id="pipeline"></div>
+      <div class="section-head"><h2>Popularity</h2><span class="hint" id="popHint"></span><button class="btn small primary" id="popRun" type="button">SNAPSHOT NOW</button></div>
+      <div id="popularity"></div>
     </section>
 
     <!-- Imports -->
@@ -113,6 +115,17 @@
           <input class="field" id="setWebhook" type="url" placeholder="http://homeassistant.local:8123/api/webhook/[WEBHOOK_ID]"></label>
         <label class="field-label">Seconds idle before lights go back to "idle"
           <input class="field short" id="setIdle" type="number" min="0" max="3600"></label>
+        <h3>YouTube popularity</h3>
+        <label class="field-label">YouTube Data API key <span class="muted" id="apiKeyState"></span>
+          <input class="field" id="setApiKey" type="password" autocomplete="off" placeholder="Leave blank to keep the current key"></label>
+        <label class="check"><input type="checkbox" id="setApiKeyRemove"> Remove the saved key (use yt-dlp instead)</label>
+        <label class="field-label">Fetch view counts every (hours)
+          <input class="field short" id="setInterval" type="number" min="1" max="168"></label>
+        <div class="grid3">
+          <label class="field-label">Weight: weekly growth<input class="field" id="setWGrowth" type="number" min="0" max="5" step="0.05"></label>
+          <label class="field-label">Weight: rising (growth ÷ size)<input class="field" id="setWRising" type="number" min="0" max="5" step="0.05"></label>
+          <label class="field-label">Weight: plays here<input class="field" id="setWLocal" type="number" min="0" max="5" step="0.05"></label>
+        </div>
         <div class="row"><button class="btn primary" type="submit">SAVE SETTINGS</button></div>
       </form>
       <form id="passwordForm" class="panel">

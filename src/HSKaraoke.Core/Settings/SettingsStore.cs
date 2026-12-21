@@ -14,6 +14,17 @@ public static class SettingKeys
     public const string HomeAssistantIdleSeconds = "home_assistant.idle_seconds";
     public const string YoutubeApiKey = "youtube.api_key";
     public const string SnapshotIntervalHours = "popularity.snapshot_interval_hours";
+
+    /// <summary>Hotness weights: absolute weekly growth, growth relative to size, local plays + reserves.</summary>
+    public const string WeightGrowth = "popularity.weight_growth";
+    public const string WeightRising = "popularity.weight_rising";
+    public const string WeightLocal = "popularity.weight_local";
+
+    /// <summary>Internal: local date of the last rank roll-over (yesterday's ranks drive the ▲▼ arrows).</summary>
+    public const string RankDay = "popularity.rank_day";
+
+    /// <summary>Internal: report of the last view-count snapshot run.</summary>
+    public const string LastSnapshotRun = "popularity.last_run";
     public const string GuestsCanReserveNext = "guests.can_reserve_next";
 
     /// <summary>PBKDF2 hash of the admin password (never the password itself).</summary>

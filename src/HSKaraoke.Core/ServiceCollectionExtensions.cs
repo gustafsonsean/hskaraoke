@@ -3,6 +3,7 @@ using HSKaraoke.Core.Data;
 using HSKaraoke.Core.Import;
 using HSKaraoke.Core.Library;
 using HSKaraoke.Core.Media;
+using HSKaraoke.Core.Popularity;
 using HSKaraoke.Core.Queue;
 using HSKaraoke.Core.Search;
 using HSKaraoke.Core.Settings;
@@ -27,6 +28,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ImportService>();
         services.AddSingleton<ImportGate>();
         services.AddScoped<LibraryEditor>();
+        services.AddScoped<PopularityService>();
         services.AddScoped<MediaProcessor>();
         services.TryAddSingleton<IMediaQueueSignal, NullMediaQueueSignal>();
         services.TryAddSingleton(TimeProvider.System);

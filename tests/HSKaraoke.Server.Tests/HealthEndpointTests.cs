@@ -13,7 +13,7 @@ public sealed class HealthEndpointTests : IAsyncDisposable
     public HealthEndpointTests()
     {
         _factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(b => b.UseSetting("HSKaraoke:DataDir", _dataDir));
+            .WithWebHostBuilder(b => b.UseSetting("HSKaraoke:DataDir", _dataDir).ConfigureServices(s => s.UseFakeVideoStats()));
     }
 
     [Fact]

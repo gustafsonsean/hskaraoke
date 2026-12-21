@@ -115,8 +115,9 @@ window.addEventListener('hashchange', () => { const v = location.hash.slice(1); 
 
 // ---- Dashboard ---------------------------------------------------------------------------------
 async function loadDashboard() {
-  const [player, pipeline] = await Promise.all([api('/api/player/state'), api('/api/admin/pipeline')]);
+  const [player, pipeline, popularity] = await Promise.all([api('/api/player/state'), api('/api/admin/pipeline'), api('/api/admin/popularity')]);
   state.pipeline = pipeline;
+  renderPopularity(popularity);
   const p = player.playing;
   $('#now').innerHTML = p
     ? `<div><div class="label">NOW SINGING</div><div class="t">${esc(p.song.titleNative)}</div>
@@ -156,6 +157,27 @@ function renderPipeline() {
       <td class="plays">${a.percent != null ? a.percent.toFixed(0) + '%' : ''}</td></tr>`).join('')}</tbody></table>` : '');
   applyBars($('#pipeline'));
 }
+
+function renderPopularity(p) {
+  const r = p.lastRun;
+  $('#popHint').textContent = p.running ? 'fetching view counts…'
+    : p.nextRunAt ? `next fetch ${when(p.nextRunAt)}` : '';
+  $('#popRun').disabled = p.running;
+  const source = r ? (r.source === 'youtube-api' ? 'YouTube Data API' : 'yt-dlp') : '';
+  $('#popularity').innerHTML = `<div class="counts">
+      ${r ? `<span>Last fetch <b>${esc(when(r.at))}</b></span><span><b>${r.updated}</b>of ${r.songs} songs updated</span><span>via ${esc(source)}</span>`
+        : '<span>No view counts fetched yet.</span>'}
+      <span>${p.apiKeyConfigured ? 'API key set' : 'No API key: using yt-dlp'}</span>
+    </div>${[...(r ? r.errors : []), ...(p.lastError ? [p.lastError] : [])].map(e => `<div class="err pad">${esc(e)}</div>`).join('')}`;
+}
+
+$('#popRun').addEventListener('click', async () => {
+  try {
+    await api('/api/admin/popularity/run', { method: 'POST' });
+    toast('Fetching view counts…');
+    setTimeout(() => { if (state.view === 'dashboard') loadDashboard().catch(() => {}); }, 1500);
+  } catch (err) { fail(err); }
+});
 
 let pipelineTimer;
 function onPipelineProgress(p) {
@@ -369,6 +391,13 @@ async function loadSettings() {
   $('#setWebhook').value = s['home_assistant.webhook_url'] || '';
   $('#setIdle').value = s['home_assistant.idle_seconds'];
   $('#setReserveNext').checked = !!s['guests.can_reserve_next'];
+  $('#setApiKey').value = '';
+  $('#setApiKeyRemove').checked = false;
+  $('#apiKeyState').textContent = s['youtube.api_key_configured'] ? '(a key is saved)' : '(none: view counts come from yt-dlp)';
+  $('#setInterval').value = s['popularity.snapshot_interval_hours'];
+  $('#setWGrowth').value = s['popularity.weight_growth'];
+  $('#setWRising').value = s['popularity.weight_rising'];
+  $('#setWLocal').value = s['popularity.weight_local'];
 }
 
 $('#settingsForm').addEventListener('submit', async e => {
@@ -380,8 +409,15 @@ $('#settingsForm').addEventListener('submit', async e => {
         'home_assistant.webhook_url': $('#setWebhook').value.trim() || null,
         'home_assistant.idle_seconds': $('#setIdle').value === '' ? null : +$('#setIdle').value,
         'guests.can_reserve_next': $('#setReserveNext').checked,
+        'popularity.snapshot_interval_hours': $('#setInterval').value === '' ? null : +$('#setInterval').value,
+        'popularity.weight_growth': $('#setWGrowth').value === '' ? null : +$('#setWGrowth').value,
+        'popularity.weight_rising': $('#setWRising').value === '' ? null : +$('#setWRising').value,
+        'popularity.weight_local': $('#setWLocal').value === '' ? null : +$('#setWLocal').value,
+        // The key is write-only: send it only when typed, or null to remove it.
+        ...($('#setApiKeyRemove').checked ? { 'youtube.api_key': null } : $('#setApiKey').value.trim() ? { 'youtube.api_key': $('#setApiKey').value.trim() } : {}),
       },
     });
+    await loadSettings();
     toast('Settings saved. The TV picks them up right away.');
   } catch (err) { fail(err); }
 });
@@ -443,6 +479,7 @@ function connectEvents() {
     // While reviewing, only reload for status changes (our own edits already updated the row).
     else if (d.id === state.jobId && !d.itemId) debounce('job', () => loadJob(state.jobId), 500);
   });
+  es.addEventListener('hot-changed', () => { if (state.view === 'dashboard') debounce('dash', loadDashboard, 500); });
   es.addEventListener('library-changed', () => { if (state.view === 'library') debounce('lib', loadLibrary, 1000); });
   es.addEventListener('pipeline-progress', ev => { const p = payload(ev); if (p.songId) onPipelineProgress(p); });
   es.onerror = () => setConn(false);

@@ -7,6 +7,7 @@ using HSKaraoke.Core.Configuration;
 using HSKaraoke.Core.Data;
 using HSKaraoke.Core.Import;
 using HSKaraoke.Core.Media;
+using HSKaraoke.Core.Popularity;
 using HSKaraoke.Core.Queue;
 using HSKaraoke.Server.Api;
 using HSKaraoke.Server.Live;
@@ -61,6 +62,12 @@ builder.Services.AddSingleton<IYoutubeLister>(sp => sp.GetRequiredService<Extern
 builder.Services.AddSingleton<ImportWorker>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ImportWorker>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MediaPipeline>());
+
+// Popularity: YouTube view counts (Data API when a key is set, else yt-dlp) every few hours.
+builder.Services.AddSingleton<IVideoStatsProvider>(sp => new VideoStatsProvider(
+    new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, sp.GetRequiredService<MediaToolPaths>()));
+builder.Services.AddSingleton<PopularityWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PopularityWorker>());
 builder.Services.AddKaraokeAuth();
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
@@ -130,6 +137,7 @@ app.MapAdminAuth();
 app.MapKaraokeApi();
 app.MapSettingsApi();
 app.MapAdminApi();
+app.MapPopularityApi();
 
 await app.RunAsync();
 

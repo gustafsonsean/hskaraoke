@@ -46,7 +46,7 @@ a.btn{text-decoration:none;display:inline-block}
 .table tr:hover td{background:#141f38}
 .table tr.playing td{background:#231a3d}
 .table tr.mine td:first-child{box-shadow:inset 3px 0 0 var(--lime)}
-.rank{width:56px;text-align:center;font-size:19px;font-weight:900;color:#b5c3e2}.rank.top{color:var(--gold)}
+.rank{width:56px;text-align:center;font-size:19px;font-weight:900;color:#b5c3e2}.rank.podium{color:var(--gold)}
 .songtitle{font-weight:800}
 .sub{color:#c3cde4;font-size:13px;margin-top:1px}
 .artist a{color:var(--lime);font-weight:700;text-decoration:none;cursor:pointer}
@@ -55,6 +55,10 @@ a.btn{text-decoration:none;display:inline-block}
 .meta{color:var(--muted);font-size:12px;margin-top:3px}
 .tag{display:inline-block;font-size:10px;font-weight:900;padding:1px 5px;border-radius:3px;background:#33415e;color:#dce5fa;margin-right:4px}
 .plays{text-align:right;font-variant-numeric:tabular-nums;color:#c3cde4}
+.move{font-size:11px;font-weight:900;margin-top:2px}.move.up{color:#3fbf7f}.move.down{color:var(--pink)}.move.same{color:#55617e}
+.move{display:block;line-height:1.2}.move .new{color:#222;background:var(--gold);border-radius:3px;padding:0 4px}
+.trend{white-space:nowrap}.trend .gain{font-size:12px;color:var(--lime);font-weight:700}
+.spark{display:block;margin-left:auto}.spark polyline{stroke:#22c9f4}
 .actions{text-align:right;white-space:nowrap}
 .empty{text-align:center;padding:70px 20px;color:#7f8dac}
 .foot{display:flex;justify-content:flex-end;padding:6px 4px;color:#55617e;font-size:11px}
