@@ -34,7 +34,7 @@ spikes/                 Phase 0 prototypes (separate solution: HSKaraoke.Spikes.
 installer/Build-Release.ps1  Self-contained release folder / archive for one platform
 installer/windows       Install / Uninstall scripts (+ .cmd launchers): service, player task, firewall, power, auto-logon
 installer/linux         hskaraoke.service, install.sh, uninstall.sh (systemd + desktop autostart)
-tools/                  Local yt-dlp / Deno / ffmpeg / libmpv binaries (not in git)
+tools/                  yt-dlp / Deno / ffmpeg / libmpv binaries (not in git: too big; installer\Get-Tools.ps1 downloads them)
 ```
 
 ## Build, test, run
@@ -108,15 +108,15 @@ The v3.4 zip contained a Home Assistant webhook ID; **create a new webhook ID** 
 
 ## Install on the karaoke PC
 
-**Quickest, from a git checkout on the karaoke PC:** install the [.NET 10 SDK](https://dot.net), copy the `tools\` folder from the dev PC (it isn't in git; `tools\mpv\libmpv-2.dll` is required for the player), then double-click `Install.bat` or run it with options:
+**Quickest, from a git checkout on the karaoke PC:** install the [.NET 10 SDK](https://dot.net), then double-click `Install.bat` or run it with options:
 
 ```powershell
 .\Install.bat -KioskUser karaoke -CreateKioskUser -AutoLogon
 ```
 
-It asks for administrator rights, builds the release (step 1 below) and runs the installer (step 2). After a `git pull`, run it again to upgrade. The steps below do the same by hand, or for installing on a PC without the SDK.
+It asks for administrator rights, downloads any missing `tools\` binaries (about 200 MB, first run only), builds the release (step 1 below) and runs the installer (step 2). After a `git pull`, run it again to upgrade. The steps below do the same by hand, or for installing on a PC without the SDK.
 
-**1. Build a release** (on a dev machine with the .NET SDK and the `tools\` binaries):
+**1. Build a release** (on a dev machine with the .NET SDK). The `tools\` binaries are too big for git (GitHub's limit is 100 MB a file); `installer\Get-Tools.ps1` downloads the missing ones from their official releases: yt-dlp (latest), Deno 2.9.9, FFmpeg 9.1 LGPL, libmpv 20261210. Pinned files are checked against SHA-256 hashes, and yt-dlp against its published checksums. `-Force -Only yt-dlp` updates yt-dlp when YouTube breaks it.
 
 ```powershell
 .\installer\Build-Release.ps1 -Archive

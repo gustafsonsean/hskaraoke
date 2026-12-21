@@ -9,9 +9,9 @@ rem
 rem  Options go to installer\windows\Install-HSKaraoke.ps1 (also -SkipPlayer, -SkipPower, -Screen N,
 rem  -Port N). Run again after "git pull" to upgrade; data in C:\ProgramData\HSKaraoke is kept.
 rem
-rem  Needs: the .NET 10 SDK (https://dot.net) and the tools\ folder, which is not in git. Copy it
-rem  from the dev PC: tools\mpv\libmpv-2.dll (required for the player), tools\yt-dlp\yt-dlp.exe,
-rem  tools\deno\deno.exe, tools\ffmpeg\ffmpeg.exe and ffprobe.exe.
+rem  Needs: the .NET 10 SDK (https://dot.net) and an internet connection. The tools\ binaries
+rem  (yt-dlp, Deno, ffmpeg, libmpv) are too big for git; missing ones are downloaded from their
+rem  official releases by installer\Get-Tools.ps1 (about 200 MB, first run only).
 rem ============================================================================================
 
 cd /d "%~dp0"
@@ -38,17 +38,19 @@ if errorlevel 1 goto :no_sdk
 dotnet --version >nul 2>&1
 if errorlevel 1 goto :no_sdk
 
-rem ---- tools\ (not in git) ----
-set "SKIP_PLAYER="
-echo %* | findstr /i /c:"-SkipPlayer" >nul && set "SKIP_PLAYER=1"
-if not defined SKIP_PLAYER if not exist "tools\mpv\libmpv-2.dll" (
-  echo ERROR: tools\mpv\libmpv-2.dll is missing, so the TV player can't play video.
-  echo        Copy the tools folder from the dev PC into %CD%\tools and run this again,
-  echo        or add -SkipPlayer to install the server only.
-  goto :fail
+rem ---- tools\ (not in git): download whatever is missing ----
+set "NEED_TOOLS="
+for %%t in (yt-dlp\yt-dlp.exe deno\deno.exe ffmpeg\ffmpeg.exe ffmpeg\ffprobe.exe mpv\libmpv-2.dll) do (
+  if not exist "tools\%%t" set "NEED_TOOLS=1"
 )
-for %%t in (yt-dlp\yt-dlp.exe deno\deno.exe ffmpeg\ffmpeg.exe ffmpeg\ffprobe.exe) do (
-  if not exist "tools\%%t" echo WARNING: tools\%%t is missing; YouTube imports and downloads need it.
+if defined NEED_TOOLS (
+  echo === Downloading tools - yt-dlp, Deno, ffmpeg, libmpv...
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "installer\Get-Tools.ps1"
+  if errorlevel 1 (
+    echo ERROR: downloading the tools failed. See the messages above, check the internet
+    echo        connection, or copy the tools folder from the dev PC into %CD%\tools.
+    goto :fail
+  )
 )
 
 rem ---- Build ----
