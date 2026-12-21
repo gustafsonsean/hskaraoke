@@ -132,6 +132,10 @@ namespace HSKaraoke.Core.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Title")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Total")
                         .HasColumnType("INTEGER");
 
@@ -294,6 +298,10 @@ namespace HSKaraoke.Core.Data.Migrations
 
                     b.Property<double?>("LoudnessLufs")
                         .HasColumnType("REAL");
+
+                    b.Property<string>("MediaError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("MediaPath")
                         .HasMaxLength(1024)

@@ -70,6 +70,9 @@ public class Song : ITimestamped
     public string? MediaPath { get; set; }
     public MediaStatus MediaStatus { get; set; } = MediaStatus.Pending;
 
+    /// <summary>Why the last download/processing attempt failed (shown in the admin library).</summary>
+    public string? MediaError { get; set; }
+
     /// <summary>Path (relative to the spectra root) of the precomputed song spectrum.</summary>
     public string? SpectrumPath { get; set; }
 

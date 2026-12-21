@@ -20,6 +20,7 @@ button,input,select{font:inherit}
 .btn:disabled{opacity:.45;cursor:default}
 .btn.primary{background:#0799c4}.btn.next{background:#6947a9}.btn.danger{background:#7b2f49}.btn.gold{background:#a07a12}
 .btn.small{padding:6px 9px;font-size:12px}
+a.btn{text-decoration:none;display:inline-block}
 
 .content{background:rgba(9,14,29,.94);border:1px solid #263553;border-top:0;min-height:560px}
 .section-head{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#121b31;border-bottom:1px solid #2c3a59}

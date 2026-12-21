@@ -12,14 +12,17 @@ Rebuild of HS Karaoke as a .NET 10 appliance: an ASP.NET Core server (phone UI, 
 | Test data | ✅ Title parser (TJ / KY / Sing King), Hangul romanizer, dev seed tool, 9 songs from a TJ Karaoke playlist |
 | 3. Server core | ✅ Queue + player API, live updates (Server-Sent Events), guest phone UI, host login, Windows service / systemd install scripts. Not yet installed as a service on the karaoke PC |
 | 4. Player | ✅ Avalonia + libmpv full-screen player: idle/QR screen, "next up" card, up-next banner, toasts, Home Assistant webhook, sleep blocking, outage-safe playback. **4-hour soak on the karaoke PC still to run** (`dev\soak.ps1`) |
-| 5. Import + admin | Next |
+| 5. Import + admin | ✅ Admin page at `/admin`: YouTube playlist/video/channel import with a review grid, background download pipeline (yt-dlp → probe → EBU R128 loudness), library editing, dashboard, settings. YouTube Data API listing and spectrum files are deferred (Phases 6 and 8) |
+| 6. Popularity | Next |
 
 ## Layout
 
 ```
 HSKaraoke.slnx
-src/HSKaraoke.Core      Domain model, EF Core DbContext + migrations, search, song catalog, queue rules, title parser
-src/HSKaraoke.Server    ASP.NET Core host (port 8080): REST API, live events, host login, guest UI (wwwroot)
+src/HSKaraoke.Core      Domain model, EF Core DbContext + migrations, search, song catalog, queue rules, title parser,
+                        imports (Import/), media pipeline steps and tool wrappers (Media/), library editing
+src/HSKaraoke.Server    ASP.NET Core host (port 8080): REST API, live events, host login, background import +
+                        download workers, guest UI (wwwroot) and admin UI (wwwroot/admin)
 src/HSKaraoke.Player    Native TV player: Avalonia window + libmpv video, overlays, Home Assistant lights
 dev/HSKaraoke.DevSeed   Loads yt-dlp downloads (*.info.json + mp4) into a database
 dev/*.ps1               soak.ps1 (keeps the queue fed, summarises the player log), fake-home-assistant.ps1
@@ -81,7 +84,7 @@ How it behaves:
 - If the server goes away, the current song keeps playing. Its end is reported when the server is back and is never replayed.
 - Keeps the PC and screen awake. One player per desktop session. Logs: `%LOCALAPPDATA%\HSKaraoke\logs\player-*.log` (playback stats every minute).
 
-**Join address and Home Assistant** come from server settings, which the host edits with `GET/PUT /api/admin/settings` until the Phase 5 admin page exists:
+**Join address and Home Assistant** come from server settings, which the host edits on the admin page (**Settings**) or with `GET/PUT /api/admin/settings`:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -119,9 +122,24 @@ dotnet publish src/HSKaraoke.Server -c Release -r linux-x64 --self-contained -o 
 sudo installer/linux/install.sh publish/linux-x64
 ```
 
+## Admin page
+
+Open `http://<pc-name>:8080/admin` (or 👤 → ADMIN on the guest page) and log in with the host password. The first time, set the password from a browser on the karaoke PC itself.
+
+- **Dashboard:** what's playing (skip), the queue (reorder, play next, remove), and the download pipeline with live progress.
+- **Imports:** paste a YouTube playlist, video or channel link and press LIST VIDEOS. The server lists the videos with yt-dlp (nothing is downloaded yet) and parses each title with the provider's pattern. In the review grid you can fix titles, romanization, language, genre and artists (`Native / Latin`, one per line, `ft.` for featured), or skip rows. Rows flagged with an orange reason need a look. Videos already in the library show "In library", so pasting the same playlist again only picks up new videos. **COMMIT** adds the songs and starts downloading them, two at a time. Edited rows are saved as *Verified*.
+- **Library:** every song, including hidden and not-yet-downloaded ones. Filter by media/metadata status, edit metadata and artists, hide a song from guests, or re-download it (↻). Failed downloads show yt-dlp's error.
+- **Settings:** the four server settings above and the admin password.
+
+Downloads go to `{media}/youtube/{id}.mp4` (720p, H.264 + AAC when YouTube offers it, otherwise whatever mpv can play; nothing is transcoded), with yt-dlp's info JSON in `{data}/import/info/`. Each file is checked with ffprobe (must have video and audio) and its loudness is measured (EBU R128, stored for playback normalization). Downloads interrupted by a restart start again automatically.
+
+The server finds the tools in `tools\` next to the executable (`yt-dlp\yt-dlp.exe`, `deno\deno.exe`, `ffmpegfmpeg.exe` + `ffprobe.exe`), else on `PATH`. Override with `HSKaraoke:Tools:Dir` or the per-tool `HSKaraoke:Tools:YtDlp` / `Deno` / `Ffmpeg` / `Ffprobe` settings. Development uses the repo's `tools\` folder. yt-dlp needs Deno to download from YouTube.
+
+Admin live updates use `GET /api/admin/events` (everything on `/api/events` plus `import-changed`, `library-changed` and `pipeline-progress`); guests never receive import or download events.
+
 ## Test data
 
-The dev database is seeded from a YouTube playlist downloaded with the local tools. Nothing here is committed: videos and metadata stay in `.devdata\`.
+The easiest way to add songs is now the admin page's **Imports** tab. The steps below are the original seed path, kept for rebuilding a dev database from downloaded files. Nothing here is committed: videos and metadata stay in `.devdata\`.
 
 1. Download the playlist (720p H.264 + AAC, with metadata) into `.devdata\media\youtube\` and `.devdata\import\info\`:
 

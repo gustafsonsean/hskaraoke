@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using HSKaraoke.Core.Import;
 using HSKaraoke.Core.Queue;
 
 namespace HSKaraoke.Server.Live;
@@ -19,8 +20,11 @@ internal sealed class EventBroadcaster : IKaraokeEvents
     public static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(20);
     private const int BufferPerClient = 64;
 
+    /// <summary>Import/library/pipeline chatter only goes to the admin stream.</summary>
+    private static readonly HashSet<string> AdminOnly = [AdminEvents.ImportChanged, AdminEvents.LibraryChanged, AdminEvents.PipelineProgress];
+
     private readonly Lock _lock = new();
-    private readonly HashSet<Channel<KaraokeEvent>> _subscribers = [];
+    private readonly Dictionary<Channel<KaraokeEvent>, bool> _subscribers = [];
     private long _revision;
 
     public int SubscriberCount
@@ -31,17 +35,21 @@ internal sealed class EventBroadcaster : IKaraokeEvents
     public void Publish(string type, object? data = null)
     {
         KaraokeEvent e;
-        Channel<KaraokeEvent>[] subscribers;
+        KeyValuePair<Channel<KaraokeEvent>, bool>[] subscribers;
         lock (_lock)
         {
             e = new KaraokeEvent(type, ++_revision, data);
             subscribers = [.. _subscribers];
         }
-        foreach (var s in subscribers) s.Writer.TryWrite(e);
+        var adminOnly = AdminOnly.Contains(type);
+        foreach (var (s, admin) in subscribers)
+            if (admin || !adminOnly) s.Writer.TryWrite(e);
     }
 
     /// <summary>"hello" first (clients load full state on it), then events, with a "ping" when idle.</summary>
-    public async IAsyncEnumerable<SseItem<KaraokeEvent>> StreamAsync([EnumeratorCancellation] CancellationToken ct)
+    /// <param name="admin">Also receive admin-only events (imports, library, pipeline).</param>
+    /// <param name="ct">Ends the stream.</param>
+    public async IAsyncEnumerable<SseItem<KaraokeEvent>> StreamAsync(bool admin, [EnumeratorCancellation] CancellationToken ct)
     {
         var channel = Channel.CreateBounded<KaraokeEvent>(new BoundedChannelOptions(BufferPerClient)
         {
@@ -51,7 +59,7 @@ internal sealed class EventBroadcaster : IKaraokeEvents
         long revision;
         lock (_lock)
         {
-            _subscribers.Add(channel);
+            _subscribers.Add(channel, admin);
             revision = _revision;
         }
         try

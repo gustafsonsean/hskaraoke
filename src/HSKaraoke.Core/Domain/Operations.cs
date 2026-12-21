@@ -68,6 +68,9 @@ public class ImportJob
     public Guid Id { get; set; }
     public ImportKind Kind { get; set; }
     public required string SourceUrl { get; set; }
+
+    /// <summary>Playlist/channel/video title from the listing.</summary>
+    public string? Title { get; set; }
     public int? ProviderId { get; set; }
     public Provider? Provider { get; set; }
     public ImportJobStatus Status { get; set; } = ImportJobStatus.Pending;

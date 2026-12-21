@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#070b19">
+  <meta name="robots" content="noindex">
+  <title>HS Karaoke · Admin</title>
+  <link rel="stylesheet" href="../css/app.css">
+  <link rel="stylesheet" href="admin.css">
+  <script src="admin.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><b>HS</b> KARAOKE <span class="admin-tag">ADMIN</span></div>
+    <nav class="tabs" id="tabs" hidden>
+      <button class="tab active" data-view="dashboard">DASHBOARD</button>
+      <button class="tab" data-view="imports">IMPORTS</button>
+      <button class="tab" data-view="library">LIBRARY</button>
+      <button class="tab" data-view="settings">SETTINGS</button>
+    </nav>
+    <a class="user" href="../">← Guest page</a>
+  </header>
+
+  <main class="content">
+    <!-- Login / first-time setup -->
+    <section id="login" class="panel narrow" hidden>
+      <form id="loginForm">
+        <h3 id="loginTitle">Host login</h3>
+        <p class="muted" id="loginText">Enter the admin password.</p>
+        <input id="loginPassword" class="field" type="password" autocomplete="current-password" minlength="8" required>
+        <div class="row"><button class="btn primary" type="submit" id="loginSubmit">LOG IN</button></div>
+      </form>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="view-dashboard" class="view" hidden>
+      <div class="now" id="now"></div>
+      <div class="section-head"><h2>Queue</h2><span class="hint" id="queueHint"></span></div>
+      <div id="queue"></div>
+      <div class="section-head"><h2>Downloads</h2><span class="hint" id="pipelineHint"></span></div>
+      <div id="pipeline"></div>
+    </section>
+
+    <!-- Imports -->
+    <section id="view-imports" class="view" hidden>
+      <form class="toolbar" id="importForm">
+        <input id="importUrl" type="text" placeholder="Paste a YouTube playlist, video or channel link…" autocomplete="off" required>
+        <button class="btn" type="submit">LIST VIDEOS</button>
+      </form>
+      <div id="jobList">
+        <div class="section-head"><h2>Import jobs</h2><span class="hint">Listing finds the videos; nothing is added until you commit.</span></div>
+        <div id="jobs"></div>
+      </div>
+      <div id="jobDetail" hidden>
+        <div class="section-head">
+          <button class="btn small" id="jobBack" type="button">← JOBS</button>
+          <h2 id="jobTitle"></h2>
+          <span class="hint" id="jobHint"></span>
+          <select id="jobFilter">
+            <option value="all">All rows</option>
+            <option value="review">Needs review</option>
+            <option value="import">Will import</option>
+            <option value="other">Skipped / in library</option>
+          </select>
+          <button class="btn primary small" id="jobCommit" type="button">COMMIT</button>
+        </div>
+        <p class="muted pad" id="jobMessage" hidden></p>
+        <p class="muted pad small-note">Artists: one per line or separated by <b>;</b>, written as <code>Native / Latin</code>; start with <code>ft.</code> for a featured artist. Changes save when you leave a field.</p>
+        <div id="items"></div>
+      </div>
+    </section>
+
+    <!-- Library -->
+    <section id="view-library" class="view" hidden>
+      <form class="toolbar" id="libraryForm">
+        <input id="libraryQ" type="search" placeholder="Search title or artist…" autocomplete="off">
+        <select id="libraryMedia" class="pick">
+          <option value="">Any media</option>
+          <option value="ready">Ready</option>
+          <option value="pending">Pending</option>
+          <option value="downloading">Downloading</option>
+          <option value="failed">Failed</option>
+          <option value="missing">Missing</option>
+        </select>
+        <select id="libraryMeta" class="pick">
+          <option value="">Any metadata</option>
+          <option value="needsReview">Needs review</option>
+          <option value="auto">Auto</option>
+          <option value="verified">Verified</option>
+        </select>
+        <select id="libraryEnabled" class="pick">
+          <option value="">All</option>
+          <option value="true">Enabled</option>
+          <option value="false">Disabled</option>
+        </select>
+        <button class="btn" type="submit">FILTER</button>
+      </form>
+      <div class="section-head"><h2>Library</h2><span class="hint" id="libraryHint"></span></div>
+      <div id="library"></div>
+    </section>
+
+    <!-- Settings -->
+    <section id="view-settings" class="view" hidden>
+      <form id="settingsForm" class="panel">
+        <h3>Server</h3>
+        <label class="field-label">Public URL for the QR code <span class="muted">(blank = this PC's LAN address)</span>
+          <input class="field" id="setPublicUrl" type="url" placeholder="http://karaoke.lan:8080/"></label>
+        <label class="check"><input type="checkbox" id="setReserveNext"> Guests may use "sing next"</label>
+        <h3>Home Assistant</h3>
+        <label class="field-label">Webhook URL <span class="muted">(blank = off)</span>
+          <input class="field" id="setWebhook" type="url" placeholder="http://homeassistant.local:8123/api/webhook/[WEBHOOK_ID]"></label>
+        <label class="field-label">Seconds idle before lights go back to "idle"
+          <input class="field short" id="setIdle" type="number" min="0" max="3600"></label>
+        <div class="row"><button class="btn primary" type="submit">SAVE SETTINGS</button></div>
+      </form>
+      <form id="passwordForm" class="panel">
+        <h3>Admin password</h3>
+        <input class="field" id="pwCurrent" type="password" placeholder="Current password" autocomplete="current-password" required>
+        <input class="field" id="pwNew" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required>
+        <div class="row"><button class="btn" type="submit">CHANGE PASSWORD</button><button class="btn danger" type="button" id="logout">LOG OUT</button></div>
+      </form>
+    </section>
+  </main>
+  <footer class="foot"><span id="conn" class="conn"></span></footer>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<div class="modalwrap" id="songModal">
+  <form class="modal wide" id="songForm">
+    <h3>Edit song</h3>
+    <p class="muted" id="songRaw"></p>
+    <label class="field-label">Title (native)<input class="field" id="sTitleNative" required maxlength="500"></label>
+    <label class="field-label">Title (romanized)<input class="field" id="sTitleLatin" maxlength="500"></label>
+    <label class="field-label">Title (English)<input class="field" id="sTitleEnglish" maxlength="500"></label>
+    <div class="grid3">
+      <label class="field-label">Language<input class="field" id="sLanguage" maxlength="20" placeholder="ko"></label>
+      <label class="field-label">Genre<input class="field" id="sGenre" maxlength="100"></label>
+      <label class="field-label">Year<input class="field" id="sYear" type="number" min="1900" max="2100"></label>
+    </div>
+    <label class="field-label">Provider<select class="field" id="sProvider"></select></label>
+    <label class="field-label">Artists <span class="muted">(Native / Latin, one per line, "ft." for featured)</span>
+      <textarea class="field" id="sArtists" rows="4"></textarea></label>
+    <label class="check"><input type="checkbox" id="sEnabled"> Visible to guests</label>
+    <div class="row"><button class="btn primary" type="submit">SAVE</button><button class="btn" type="button" data-close>CANCEL</button></div>
+  </form>
+</div>
+</body>
+</html>

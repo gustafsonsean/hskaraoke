@@ -70,6 +70,7 @@ public class KaraokeDbContext(DbContextOptions<KaraokeDbContext> options) : DbCo
             e.Property(x => x.ThumbnailUrl).HasMaxLength(1024);
             e.Property(x => x.Genre).HasMaxLength(100);
             e.Property(x => x.MediaPath).HasMaxLength(1024);
+            e.Property(x => x.MediaError).HasMaxLength(1000);
             e.Property(x => x.SpectrumPath).HasMaxLength(1024);
             e.HasIndex(x => x.Language);
             e.HasIndex(x => x.ProviderId);
@@ -126,6 +127,7 @@ public class KaraokeDbContext(DbContextOptions<KaraokeDbContext> options) : DbCo
         {
             e.ToTable("import_jobs");
             e.Property(x => x.SourceUrl).HasMaxLength(1024);
+            e.Property(x => x.Title).HasMaxLength(500);
             e.Property(x => x.Message).HasMaxLength(2000);
             e.HasIndex(x => x.CreatedAt);
             e.HasOne(x => x.Provider).WithMany().HasForeignKey(x => x.ProviderId).OnDelete(DeleteBehavior.SetNull);

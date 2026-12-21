@@ -29,7 +29,7 @@ public sealed class HealthEndpointTests : IAsyncDisposable
         Assert.Equal("ok", root.GetProperty("status").GetString());
         Assert.Equal(0, root.GetProperty("database").GetProperty("songs").GetInt32());
         Assert.Empty(root.GetProperty("database").GetProperty("pendingMigrations").EnumerateArray());
-        Assert.EndsWith("_AddSearchIndex", root.GetProperty("database").GetProperty("schema").GetString(), StringComparison.Ordinal);
+        Assert.EndsWith("_AddImportAndMediaErrors", root.GetProperty("database").GetProperty("schema").GetString(), StringComparison.Ordinal);
 
         Assert.True(File.Exists(Path.Combine(_dataDir, "db", "karaoke.db")));
         foreach (var sub in new[] { "media", "spectra", "logs", "backups" })

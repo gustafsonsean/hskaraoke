@@ -5,9 +5,12 @@ using System.Text.Json.Serialization;
 using HSKaraoke.Core;
 using HSKaraoke.Core.Configuration;
 using HSKaraoke.Core.Data;
+using HSKaraoke.Core.Import;
+using HSKaraoke.Core.Media;
 using HSKaraoke.Core.Queue;
 using HSKaraoke.Server.Api;
 using HSKaraoke.Server.Live;
+using HSKaraoke.Server.Media;
 using HSKaraoke.Server.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -44,7 +47,20 @@ builder.Services.AddSerilog((_, log) => log
 // ---- Services ------------------------------------------------------------------------------
 builder.Services.AddSingleton<EventBroadcaster>();
 builder.Services.AddSingleton<IKaraokeEvents>(sp => sp.GetRequiredService<EventBroadcaster>());
+builder.Services.AddSingleton<MediaPipeline>();
+builder.Services.AddSingleton<IMediaQueueSignal>(sp => sp.GetRequiredService<MediaPipeline>());
 builder.Services.AddKaraokeCore(paths);
+
+// External tools (yt-dlp, deno, ffmpeg): {app}/tools by default, PATH as a fallback.
+var toolOptions = builder.Configuration.GetSection(MediaToolOptions.Section).Get<MediaToolOptions>() ?? new MediaToolOptions();
+builder.Services.AddSingleton(toolOptions);
+builder.Services.AddSingleton(MediaToolPaths.Resolve(toolOptions, builder.Environment.ContentRootPath));
+builder.Services.AddSingleton<ExternalMediaTools>();
+builder.Services.AddSingleton<IMediaTools>(sp => sp.GetRequiredService<ExternalMediaTools>());
+builder.Services.AddSingleton<IYoutubeLister>(sp => sp.GetRequiredService<ExternalMediaTools>());
+builder.Services.AddSingleton<ImportWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ImportWorker>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MediaPipeline>());
 builder.Services.AddKaraokeAuth();
 builder.Services.AddProblemDetails();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
@@ -76,6 +92,16 @@ app.Use(async (http, next) =>
     h.ContentSecurityPolicy = "default-src 'self'; img-src 'self' https://i.ytimg.com data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'";
     await next(http);
 });
+// "/admin" → "/admin/" so the page's relative links resolve (routing would also match "/admin/", so not an endpoint).
+app.Use((http, next) =>
+{
+    if (http.Request.Path.Value == "/admin")
+    {
+        http.Response.Redirect("/admin/");
+        return Task.CompletedTask;
+    }
+    return next(http);
+});
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRateLimiter();
@@ -103,6 +129,7 @@ app.MapGet("/health", async (KaraokeDbContext db, CancellationToken ct) =>
 app.MapAdminAuth();
 app.MapKaraokeApi();
 app.MapSettingsApi();
+app.MapAdminApi();
 
 await app.RunAsync();
 

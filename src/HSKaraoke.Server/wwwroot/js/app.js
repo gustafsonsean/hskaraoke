@@ -255,7 +255,7 @@ function showUser() {
   $('#latinFirst').checked = latinFirst();
   const me = state.me;
   $('#hostBox').innerHTML = me.isAdmin
-    ? 'You are logged in as the host. <button class="btn small" type="button" data-action="admin-logout">LOG OUT</button>'
+    ? 'You are logged in as the host. <a class="btn small gold" href="admin/">ADMIN</a> <button class="btn small" type="button" data-action="admin-logout">LOG OUT</button>'
     : me.adminConfigured
       ? 'Running the party? <button class="btn small gold" type="button" data-action="admin-login">HOST LOGIN</button>'
       : me.isLocal

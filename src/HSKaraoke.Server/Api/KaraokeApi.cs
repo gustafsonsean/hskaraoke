@@ -83,7 +83,7 @@ internal static class KaraokeApi
         {
             http.Response.Headers.CacheControl = "no-cache";
             http.Response.Headers["X-Accel-Buffering"] = "no";
-            return TypedResults.ServerSentEvents(events.StreamAsync(http.RequestAborted));
+            return TypedResults.ServerSentEvents(events.StreamAsync(admin: false, http.RequestAborted));
         });
     }
 
