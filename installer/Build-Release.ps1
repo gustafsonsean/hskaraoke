@@ -19,12 +19,14 @@
 [CmdletBinding()]
 param(
     [ValidateSet('win-x64', 'win-arm64', 'linux-x64', 'linux-arm64')] [string] $Runtime = 'win-x64',
-    [string] $Output = (Join-Path $PSScriptRoot '..\release'),
+    [string] $Output,   # default: release\ in the repo
     [switch] $Archive
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Resolve-Path (Join-Path $PSScriptRoot '..')
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path   # $PSScriptRoot is empty in param defaults under Windows PowerShell -File
+$root = Resolve-Path (Join-Path $here '..')
+if (-not $Output) { $Output = Join-Path $root 'release' }
 $windows = $Runtime.StartsWith('win')
 
 $version = (& dotnet msbuild (Join-Path $root 'src\HSKaraoke.Server\HSKaraoke.Server.csproj') -getProperty:Version).Trim()
@@ -70,9 +72,9 @@ if ($windows) {
     }
     if (-not (Test-Path (Join-Path $dest 'player\libmpv-2.dll'))) { Write-Warning 'libmpv-2.dll is missing from player\ (tools\mpv\libmpv-2.dll); the player will not start.' }
 
-    Copy-Item (Join-Path $PSScriptRoot 'windows\*') $dest
+    Copy-Item (Join-Path $here 'windows\*') $dest
 } else {
-    Copy-Item (Join-Path $PSScriptRoot 'linux\*') $dest
+    Copy-Item (Join-Path $here 'linux\*') $dest
 }
 
 Set-Content -Path (Join-Path $dest 'VERSION') -Value $version -Encoding ascii

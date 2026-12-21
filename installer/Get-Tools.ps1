@@ -18,12 +18,14 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $ToolsDir = (Join-Path $PSScriptRoot '..\tools'),
+    [string] $ToolsDir,   # default: tools\ next to installer\
     [ValidateSet('yt-dlp', 'deno', 'ffmpeg', 'mpv')] [string[]] $Only = @('yt-dlp', 'deno', 'ffmpeg', 'mpv'),
     [switch] $Force
 )
 
 $ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path   # $PSScriptRoot is empty in param defaults under Windows PowerShell -File
+if (-not $ToolsDir) { $ToolsDir = Join-Path $here '..\tools' }
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is many times slower with the progress bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 

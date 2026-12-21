@@ -31,7 +31,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string] $SourceDir = $PSScriptRoot,
+    [string] $SourceDir,   # default: the folder this script is in (the release folder)
     [string] $InstallDir = (Join-Path $env:ProgramFiles 'HSKaraoke'),
     [string] $DataDir = (Join-Path $env:ProgramData 'HSKaraoke'),
     [ValidateRange(1, 65535)] [int] $Port = 8080,
@@ -46,6 +46,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path   # $PSScriptRoot is empty in param defaults under Windows PowerShell -File
+if (-not $SourceDir) { $SourceDir = $here }
 Set-StrictMode -Version Latest
 
 $ServiceName = 'HSKaraoke'
