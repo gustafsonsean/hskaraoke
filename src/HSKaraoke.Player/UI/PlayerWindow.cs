@@ -37,6 +37,7 @@ internal sealed class PlayerWindow : Window
     private readonly HomeAssistantNotifier _lights;
     private readonly ExitGuard _exitGuard;
     private readonly ExitPrompt _exit = new(TimeProvider.System);
+    private GlobalHotkey? _hotkey;
     private bool _quitting;
     private readonly SleepBlocker _sleep = new();
     private readonly CancellationTokenSource _stop = new();
@@ -193,6 +194,8 @@ internal sealed class PlayerWindow : Window
             if (_options.Screen is { } i && i >= 0 && i < screens.Count) Position = screens[i].Bounds.Position;
             WindowState = WindowState.FullScreen;
             Topmost = true;   // stays above toasts and pop-ups that would otherwise cover the TV
+            Activate();       // best effort: Windows may still keep focus elsewhere after a sign-in launch
+            _hotkey = GlobalHotkey.TryRegister(this, OpenExitPrompt);
         }
         _sleep.Start();
         _tick.Start();
@@ -306,12 +309,7 @@ internal sealed class PlayerWindow : Window
         switch (e.Key)
         {
             case Key.Q when e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift):
-                if (Kiosk)
-                {
-                    _exit.Open();
-                    RenderExit();
-                }
-                else Quit("keyboard");
+                OpenExitPrompt();
                 break;
             case Key.N:
                 Run(() => _controller.SkipAsync(_stop.Token));
@@ -329,6 +327,22 @@ internal sealed class PlayerWindow : Window
                 _stats.IsVisible = !_stats.IsVisible;
                 break;
         }
+    }
+
+    /// <summary>Ctrl+Shift+Q, from the window's keys or the global hotkey.</summary>
+    private void OpenExitPrompt()
+    {
+        if (!Kiosk)
+        {
+            Quit("keyboard");
+            return;
+        }
+        Log.Information("Quit prompt opened (Ctrl+Shift+Q)");
+        if (!_exit.Active) _exit.Open();
+        _hotkey?.BringToFront();   // so the password typed next reaches this window
+        Activate();
+        Focus();
+        RenderExit();
     }
 
     private void OnExitPromptKey(Key key)
@@ -386,6 +400,7 @@ internal sealed class PlayerWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _hotkey?.Dispose();
         _tick.Stop();
         _sync.Stop();
         _stop.Cancel();
